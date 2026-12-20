@@ -1,6 +1,6 @@
 // C21 is a separate offline check. Set WHALE01_SOURCE and run from the repo root.
 // Two contenders and a fresh recovery process share only a synthetic test store.
-// No sender is loaded. Only synthetic drafts and status codes cross the IPC pipe.
+// No sender is loaded. Never send a raw reservation token over IPC or log it.
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -26,18 +26,23 @@ const callers = [qq, bili]
 const start = Date.parse('2026-12-18T18:00:00Z')
 const due = Date.parse('2026-12-19T23:01:00Z')
 
+const minute = 60000
+const cooldownMinutes = 10
+const fingerprint = token => createHash('sha256').update(token).digest('hex')
+
 async function prepare(home, at) {
+  let clock = at
   process.env.DSH_HOME = home
   const { createLifeStore } = await import(pathToFileURL(join(root, 'tools/lib/life-store.mjs')).href)
   const life = createLifeStore({
-    dshHome:home, account:'example-test-bot', owner:bili.actor, now:()=>at,
+    dshHome:home, account:'example-test-bot', owner:bili.actor, now:()=>clock,
     config:{ memoryChars:6000, recentEvents:20 },
   })
   const options = { life, zone:'America/Los_Angeles', verifiedQQAccounts:new Set([qq.actor]),
-    enableIntake:true, allowPreview:true }
+    enableIntake:true, allowPreview:true, policyOptions:{ cooldownMinutes } }
   const host = createWhale01Host(options)
   const control = createWhale01Control({ ...options, enableCoordination:true })
-  return { life, host, control }
+  return { life, host, control, advancePastCooldown() { clock += (cooldownMinutes + 1) * minute } }
 }
 
 function checkpoint(life, count) {
@@ -75,31 +80,78 @@ async function contend(caller) {
   return { status:result.status, draft }
 }
 
+// F001: each channel reads its ordinary view and all four list variants.
+// Repeat with distinct event IDs after restart so deduplication cannot hide a leak.
+async function checkPublicReads({ life, host }, claim) {
+  const commands = ['查看牵挂', '牵挂列表', '还有什么待办', '查看待办']
+  const { id, revision, at, channel } = claim
+  let reads = 0
+  function check(result) {
+    assert.equal(Object.hasOwn(result, 'token'), false)
+    assert.equal(JSON.stringify(result).includes(claim.token), false)
+    assert.deepEqual(result.pending, [{ id, revision, at, channel }])
+    assert.equal(result.items.length, 1)
+    assert.equal(result.items[0].id, id)
+    assert.equal(result.items[0].revision, revision)
+    assert.deepEqual(result.names, {})
+    assert.equal(result.busy, false)
+    reads++
+  }
+  for (const caller of callers) {
+    check(host.view(caller))
+    const { actor } = caller
+    for (const [i, text] of commands.entries()) {
+      const messageId = 'list-' + actor + '-' + life.now() + '-' + i
+      const event = caller === bili
+        ? await life.ingestOwnerMessage({ actor, channel:caller.channel, messageId, text })
+        : await life.record('observed', {
+          actor, target:'qq:' + actor, origin:'qq-channel', text:'【QQ频道｜测试用户对鱼仔说】' + text,
+          data:{ canonical:true, source:'astrbot-qq-shared-memory', syncOrigin:'qq-channel',
+            channel:'qq', channelRole:'shared_owner_channel', accountRole:'owner', role:'user',
+            ownerAccount:actor, senderId:actor, selfId:'example-test-bot', messageId, visibility:'private' },
+        }, 'qq-channel:' + actor + ':' + messageId + ':user')
+      const result = await host.receive(caller, event.id)
+      assert.equal(result.status, 'list')
+      check(result)
+    }
+  }
+  assert.equal(reads, 10)
+  assert.equal(life.read().reminisce.lastContact, life.now())
+  assert.ok(checkpoint(life, 0).token === claim.token)
+  return reads
+}
+
 async function recover() {
-  // Stay inside the original opportunity and outside the default cooldown.
-  const { host, control, life } = await prepare(process.env.DSH_HOME, due + 30 * 60000)
-  const { drafts, winner } = await barrier()
+  const reopened = await prepare(process.env.DSH_HOME, due + 30 * minute)
+  const { host, control, life } = reopened
+  const { drafts, winner, tokenHash } = await barrier()
   const claim = checkpoint(life, 0)
   assert.ok(claim.channel === callers[winner].channel && claim.at === due)
-  for (const caller of callers) {
-    const view = host.view(caller)
-    assert.equal(view.pending.length, 1)
-    assert.deepEqual(Object.keys(view.pending[0]).sort(), ['at', 'channel', 'id', 'revision'])
-    assert.equal(JSON.stringify(view).includes(claim.token), false)
-  }
+  assert.ok(fingerprint(claim.token) === tokenHash)
   async function checkBlocked() {
     for (const [i, caller] of callers.entries()) {
       assert.equal(host.preview(caller), null)
-      assert.equal((await control.reserve(caller, drafts[i])).status, 'blocked')
+      assert.deepEqual(await control.reserve(caller, drafts[i]), { status:'blocked' })
     }
   }
+  await checkBlocked()
+  const reads = await checkPublicReads(reopened, claim)
+  // List commands count as contact. Let that cooldown expire before testing
+  // that the unresolved reservation still blocks both eligible drafts.
+  reopened.advancePastCooldown()
+  assert.ok(life.now() - life.read().reminisce.lastContact > cooldownMinutes * minute)
   await checkBlocked()
   const other = callers[1 - winner]
   assert.equal(await control.settle(other, claim.token, 'sent'), 'sent')
   await assert.rejects(control.settle(callers[winner], claim.token, 'sent'), /无待核对记录/)
   await checkBlocked()
   checkpoint(life, 1)
-  return { status:'verified' }
+  for (const caller of callers) {
+    const view = host.view(caller)
+    assert.deepEqual(view.pending, [])
+    assert.equal(view.items[0].askCount, 1)
+  }
+  return { status:'verified', reads }
 }
 
 async function runGroup(home, roles, payload) {
@@ -162,16 +214,22 @@ if (process.send && process.argv[2]) {
     const statuses = results.map(r=>r.status)
     assert.deepEqual([...statuses].sort(), ['blocked', 'reserved'])
     const winner = statuses.indexOf('reserved')
-    stage = 'unknown'
+    stage = 'public-reads'
     const reopened = await prepare(home, due)
     const claim = checkpoint(reopened.life, 0)
     assert.ok(claim.channel === callers[winner].channel && claim.id === id && claim.revision === revision)
+    const reads = await checkPublicReads(reopened, claim)
+    stage = 'unknown'
     assert.equal(await reopened.control.settle(callers[winner], claim.token, 'unknown'), 'unknown')
     assert.ok(checkpoint(reopened.life, 0).token === claim.token)
     stage = 'recovery'
-    const [verified] = await runGroup(home, ['--recover'], { drafts:results.map(r=>r.draft), winner })
+    const [verified] = await runGroup(home, ['--recover'], {
+      drafts:results.map(r=>r.draft), winner, tokenHash:fingerprint(claim.token),
+    })
     assert.equal(verified.status, 'verified')
+    assert.equal(reads + verified.reads, 20)
     checkpoint(reopened.life, 1)
+    console.log('F001 PASS | beforeRestart=' + reads + ' afterRestart=' + verified.reads)
     console.log('C21 PASS | contenders=2 reserved=1 blocked=1 restart=1 unknown=1 sent=1 askCount=1 pending=0')
   } catch {
     // Never include a receipt, a draft or a host exception in the probe log.

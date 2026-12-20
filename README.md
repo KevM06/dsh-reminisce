@@ -60,7 +60,7 @@ node --test
 
 **[第三轮开发版](./TESTS.md#round-3)** · 可信宿主可以单独启用跨端占位和回执核对。两端同时拿到草稿时，只有一端能占位。回执未知时，即使重启也不会自动补发。若另行接入宿主清理函数，遗忘还可核对关联的近期记录和搜索索引。默认仍只删除牵挂，归档和备份不会改动。仓库不包含宿主补丁或真实发送器。
 
-**[第二轮隔离验收](./TESTS.md#round-2)** · 提交 `15907b7` 在 Windows 11 和原生进程锁下通过 50 项测试。另做的 C20 探针连续三次确认，两个进程同时处理同一事件时只创建一条牵挂。测试使用虚构消息，未接入正式账号，也未验证真实通知的发送与去重。
+**[F001 专项复验](./TESTS.md#f001)** · 提交 `ad26288` 对应的源码在 Windows 11 原版和补丁版宿主上均通过 68 项测试。隔离 DSH 重启前后的 20 次普通读取都保留了待核对摘要，均未返回协调令牌。测试使用虚构消息和模拟回执。旧主动消息入口仍需接入统一协调器，真实送达尚未验证。
 
 详见[宿主接入指南](./HANDOFF.md)和[示例适配器](./examples/port.js)。
 
@@ -123,7 +123,7 @@ To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01
 
 **[Round 3 development build](./TESTS.md#round-3)** · A trusted host can opt into cross-channel reservations and receipt reconciliation. Only one contender can reserve a draft. An unknown outcome blocks retries across restarts. An optional host hook can also clear linked recent records and rebuild the search index. By default, forgetting is limited to plugin state. Archives and backups are outside the hook's scope. The repository includes neither a host patch nor a live sender.
 
-**[Round 2 verification](./TESTS.md#round-2)** · Commit `15907b7` passed all 50 tests on Windows 11 with the host's native lock. In three separate C20 runs, two processes handled the same event and created exactly one item each time. These checks used synthetic messages. Live accounts, notification delivery and duplicate sends remain untested.
+**[F001 retest](./TESTS.md#f001)** · The source at `ad26288` passed all 68 tests on both the original and patched hosts on Windows 11. Across a DSH restart, all 20 ordinary reads returned pending summaries without exposing the reservation token. The tests used synthetic messages and simulated receipts. Legacy proactive messaging still needs to use the same coordinator. Live delivery remains unverified.
 
 See the [adapter example](./examples/port.js) and the [integration guide in Chinese](./HANDOFF.md).
 

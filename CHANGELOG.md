@@ -8,6 +8,10 @@
 
 Views and list replies now expose only public reservation fields. The trusted coordinator retains its token for reconciliation across restarts. The offline demo uses the same projection.
 
+[Windows 专项复验](TESTS.md#f001)通过。复验后扩展独立 C21 探针，在占位后和重启后分别核对两端视图与四种列表口令，并在冷却结束后验证重复占位仍被拦截。插件运行逻辑和存储格式保持不变。
+
+The Windows F001 retest passed. The standalone C21 probe now checks 20 ordinary reads across a restart and retries both drafts after the cooldown expires. Runtime behavior and storage are unchanged.
+
 ### 第三轮隔离开发 · Round 3
 
 - 新增单独导入的控制接口和跨端占位协议。模拟器复用同一逻辑。宿主已有在途私信或主动计划时抑制预览，未知回执跨重启保留。
