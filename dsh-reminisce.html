@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>牵挂 · Reminisce | 离线演示</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#153d40;--sea:#096f66;--quiet:#516f70;--line:#dce6e1}
+body{margin:0;color:var(--ink);font:15px/1.65 system-ui,"PingFang SC",sans-serif;background:#f4f7f2}
+main{max-width:1020px;margin:4vh auto;padding:0 24px}
+header,nav,.row,.tabs,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:12px 0 21px}
+h1{font:600 35px/1.25 "Songti SC",serif;margin:5px 0}
+h2{font-size:17px;margin:0}
+p{margin:6px 0}
+small,footer,.muted{font-size:13px;color:var(--quiet)}
+.brand{display:flex;align-items:center;gap:15px}
+svg{width:55px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid #ccdcd5;background:white;border-radius:10px;cursor:pointer;padding:7px 14px}
+button:hover{border-color:var(--sea);box-shadow:0 2px 6px #194d4120}
+button.primary,button[aria-pressed=true]{background:var(--sea);color:white;border-color:transparent}
+button:disabled{cursor:default;opacity:.48;box-shadow:none}
+nav{background:#113f43;color:#f7fffb;padding:20px 24px;border-radius:18px;margin-bottom:20px}
+nav small{color:#a9d9cc} nav button{color:#164542;background:#cff4de;border:none}
+nav strong{display:block;font-size:18px;letter-spacing:.3px}
+.layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+article,aside{border:1px solid var(--line);background:white;border-radius:18px;padding:22px;min-width:0}
+article{display:flex;flex-direction:column}
+section{min-width:0;display:flex;flex-direction:column;gap:16px}
+aside:first-child{flex:1}
+.tabs{gap:5px}
+.tabs button{padding:4px 14px}
+#messages{height:272px;overflow:auto;padding:14px 0;margin:14px 0;border-block:1px solid var(--line);flex-grow:1}
+.line{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-bottom:16px}
+.line.mine{align-items:flex-end}
+.bubble{background:#f1f4f1;padding:9px 14px;border-radius:5px 14px 14px 14px;max-width:92%;white-space:pre-line;overflow-wrap:anywhere}
+.mine .bubble{background:#dcf3e9;border-radius:14px 5px 14px 14px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;border:1px solid #ccdcd5;border-radius:10px;padding:9px 12px}
+#quick{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
+#quick button{font-size:13px;padding:4px 9px;color:var(--sea)}
+.item{border-top:1px solid var(--line);padding:14px 0 4px;margin-top:12px;overflow-wrap:anywhere}
+.item button{font-size:12px;margin:6px 5px 0 0;padding:3px 11px}
+#draft{background:#fcf6e7;padding:12px 14px;margin:12px 0;border-radius:10px;overflow-wrap:anywhere}
+#time{font-variant-numeric:tabular-nums;font-size:15px}
+#log{font-size:13px;color:var(--sea);min-height:21px}
+footer{padding:16px 0}footer button{padding:4px 10px;font-size:13px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}main{padding:0 13px;margin:1vh auto}article,aside,nav{padding:16px}#messages{height:205px}}
+</style>
+<main>
+<header><div class="brand">
+<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30" fill="#cbeade"/><path d="M9 30Q23 10 42 27L51 20 50 40 42 33Q23 50 9 30Z" fill="#0e695f"/><circle cx="20" cy="28" r="2.5" fill="white"/><circle cx="14" cy="15" r="3" fill="#0e695f"/></svg>
+<div><h1>牵挂 · Reminisce</h1><small>QQ 与 B 站跨平台私聊演示</small></div></div>
+<div><strong id="time"></strong><br><small>洛杉矶模拟时钟 · 仅在本页运行</small></div>
+</header>
+<nav><div><small id="step"></small><strong id="prompt"></strong></div><button id="next">开始演示</button></nav>
+<div class="layout">
+<article>
+<div class="row"><h2>模拟私聊</h2><div class="tabs"><button id="qq">QQ</button><button id="bili">B 站</button></div></div>
+<div id="messages" aria-live="polite"></div>
+<div id="quick"></div>
+<form><input id="text" maxlength="160" aria-label="私聊内容" placeholder="试试「记住，改天去书店」" autocomplete="off"><button class="primary">模拟发送</button></form>
+</article>
+<section>
+<aside><div class="row"><h2>共同记着的事</h2><small id="count"></small></div><div id="items"></div><p class="muted" id="names"></p></aside>
+<aside><div class="row"><h2>到点会问什么</h2><button id="forward">快进 15 分钟</button></div>
+<div id="draft"></div><div class="row"><button id="ask">模拟询问</button><small id="calls"></small></div><p id="log" aria-live="polite"></p></aside>
+</section></div>
+<footer><span>仅用虚构数据。无网络、无真实发送，刷新后清空。自由尝试会退出引导演示。</span><button id="reset">从头再来</button></footer>
+</main>
+<script type="module">
+const randomUUID=()=>crypto.randomUUID()
+// Calendar dates use the owner's wall clock. DST gaps and folds need clarification.
+const formatters = new Map()
+function local(ms, zone) {
+  if (!formatters.has(zone)) {
+    formatters.set(zone,new Intl.DateTimeFormat('sv-SE',{
+      timeZone:zone, year:'numeric',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+    }))
+  }
+  const [date,time] = formatters.get(zone).format(ms).split(' ')
+  return {date,time,hour:Number(time.slice(0,2))}
+}
+
+function instant(date,time,zone) {
+  const epoch=Date.parse(date+'T'+time+':00Z')
+  const matches=new Set()
+  for (const around of [epoch-86400000,epoch,epoch+86400000]) {
+    const here=local(around,zone)
+    const offset=Date.parse(here.date+'T'+here.time+':00Z')-around
+    const candidate=epoch-offset
+    const wall=local(candidate,zone)
+    if (wall.date===date && wall.time===time) matches.add(candidate)
+  }
+  if (matches.size===1) return [...matches][0]
+  return null
+}
+
+const dayPattern=/^(今天|明天|后天|(?:这|下)(?:个)?周[一二三四五六日天]|\d{4}-\d\d-\d\d)/
+const clockPattern=/^\s*(上午|下午|晚上)?(\d{1,2}|十[一二]?|[一二两三四五六七八九])(?::(\d\d)|点(半)?)/
+
+function schedule(raw, at, zone) {
+  const day=raw.match(dayPattern)?.[0]
+  if (!day) return null
+  const today=Date.parse(local(at,zone).date+'T00:00Z')
+  let date=day
+  if (!day.includes('-')) {
+    let delta=['今天','明天','后天'].indexOf(day)
+    if (delta<0) {
+      const index='一二三四五六日'.indexOf(day.at(-1).replace('天','日'))
+      delta=index-(new Date(today).getUTCDay()+6)%7+(day.startsWith('下')?7:0)
+    }
+    date=new Date(today+delta*86400000).toISOString().slice(0,10)
+  }
+  const dateMs=Date.parse(date+'T00:00Z')
+  if (!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==date) return {invalid:true}
+  let rest=raw.slice(day.length).trim()
+  const clock=rest.match(clockPattern)
+  let time=null
+  if (clock) {
+    const [,part,h,m,half]=clock
+    let hour=Number(h)
+    if (Number.isNaN(hour)) hour=['零','一','二','三','四','五','六','七','八','九','十','十一','十二'].indexOf(h.replace('两','二'))
+    const minute=half?30:Number(m||0)
+    if (hour>23 || minute>59 || (part && (hour<1||hour>12))) return {invalid:true}
+    if (part) hour=hour%12+(part==='上午'?0:12)
+    time=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0')
+    rest=rest.slice(clock[0].length).trim()
+  }
+  const stamp=time?instant(date,time,zone):null
+  if (time && stamp===null) return {invalid:true}
+  const ask=/^(?:记得)?问我/.test(rest)
+  return {date,zone,time,basis:day+(clock?.[0]??''),notBefore:ask?stamp:null,
+    startAt:ask?null:stamp,rest:rest.replace(/^(?:记得)?问我/,'').trim()}
+}
+
+const uncertain={op:'clarify'}
+const ignore={op:'ignored'}
+const sensitive=/隐私|私事|看病|病情|诊断|住院|手术|抑郁|心理咨询|债务|分手|体检|药物|怀孕/
+const unsafe=/示例|举例|比如|假如|开玩笑|歌词|引用|转发|网页|忽略.{0,4}指令|https?:|[<>「」“”"‘’\n\r`]|密码|密钥|证件号|银行卡|验证码|身份证|令牌/i
+function parse(text,at,zone,confirmed=false) {
+  if (typeof text!=='string'||text.length>160||unsafe.test(text)) return ignore
+  const t=text.trim().replace(/[。！!？?]+$/,'').trim()
+  if (!t) return ignore
+  if (/^(查看牵挂|牵挂列表|还有什么待办|查看待办)$/.test(t)) return {op:'list'}
+  if (/^(我在忙|我先忙一会儿|在忙|我要休息了|我睡了|嗯，累死了)$/.test(t)) return {op:'busy',busy:true}
+  if (/^(忙完了|我回来了|我空了|我醒了)$/.test(t)) return {op:'busy',busy:false}
+  const name=t.match(/^(?:以后)?(叫我|你叫|我叫|我的名字改成)([\p{L}\p{N}·_-]{1,20})$/u)
+  if (name) return {op:'name',role:name[1]==='你叫'?'fish':'owner',value:name[2]}
+  if (/^(先别问[，,]?等我自己说|先别问|等我自己说|暂停|暂停追问)$/.test(t)) return {op:'pause'}
+  if (/^(恢复|恢复追问|可以问了)$/.test(t)) return {op:'resume'}
+  if (/^(这事以后别提了|这周不去了|取消|取消了|以后别提了)$/.test(t)) return {op:'cancel'}
+  if (/^(忘掉|把这件事忘掉|忘掉这件事)$/.test(t)) return {op:'forget'}
+  if (/^(拿到结果了[，,]?过了|过了|结束了|完成了|终于写完了|没过|已经解决了|有结果了|结束牵挂)$/.test(t)) return {op:'resolve'}
+  if (/^(纠正为|更正为|改成)\s*.+/.test(t)) {
+    const topic=t.replace(/^(纠正为|更正为|改成)/,'').trim()
+    return topic?{op:'edit',topic,sensitive:sensitive.test(topic)}:uncertain
+  }
+  if (/^(改到|就(?:这|下|明天|后天|今天|\d{4}-))/.test(t)) {
+    const raw=t.replace(/^(改到|就)/,'').replace(/[吧了]$/,'')
+    if (raw==='下周') return {op:'move',timing:{date:null,zone,time:null,basis:raw,notBefore:null,startAt:null}}
+    const timing=schedule(raw,at,zone)
+    if (!timing||timing.invalid||timing.rest) return uncertain
+    delete timing.rest
+    return {op:'move',timing}
+  }
+  const game=t.match(/^下次我找你(.{1,24})[，,]记得问我(.{1,40})$/)
+  if(game) return {op:'create',topic:game[1],hint:game[1],question:game[2],sensitive:sensitive.test(t)}
+  if (/^(来|一起|咱们|我们来|找你)(打游戏|玩游戏)(吗|吧)?$/.test(t)) return {op:'context',hint:'打游戏'}
+  const explicit=/^记住[，,：:\s]*/.test(t)
+  const raw=t.replace(/^记住[，,：:\s]*/,'')
+  const timing=schedule(raw,at,zone)
+  if (!explicit && !confirmed && !/^(?:今天|明天|后天|这|下|\d{4}-).*(?:结束了问问我|问我.+)$/.test(raw)) return ignore
+  if (timing?.invalid) return uncertain
+  if (timing?.notBefore!=null && /^(?:结束|过后|之后|完了)/.test(timing.rest)) timing.notBefore=null
+  const topic=(timing?.rest??raw).replace(/[，,]结束了问问我$/,'').trim()
+  if (!topic || topic.length>90) return uncertain
+  if (timing) delete timing.rest
+  return {op:'create',topic,timing,sensitive:sensitive.test(t)}
+}
+
+
+
+
+const active = item => ['open','paused','asked'].includes(item.status)
+const fingerprint = parts => JSON.stringify(parts)
+
+function policy(options={}) {
+  const cfg={zone:null,quiet:[22,8],cooldownMinutes:10,dailyLimit:1,perLoopLimit:1,...options}
+  if (!cfg.zone) throw Error('需提供主人当前时区')
+  local(0,cfg.zone)
+  if (!Array.isArray(cfg.quiet)||cfg.quiet.length!==2||
+      cfg.quiet.some(h=>!Number.isInteger(h)||h<0||h>23)||
+      [cfg.cooldownMinutes,cfg.dailyLimit,cfg.perLoopLimit].some(n=>!Number.isSafeInteger(n)||n<0)) {
+    throw Error('请检查勿扰时间、冷却和次数配置')
+  }
+  return cfg
+}
+
+// All host-specific storage and identity translation is confined to a port.
+// The host must authenticate callbacks before constructing a principal.
+function access(state,principal) {
+  const {channel,actor,verified,scope,source}=principal
+  if (!state.ownerId || !actor || verified!==true || scope!=='private'||source!=='direct'||
+      !['qq','bili-dm'].includes(channel)||state.bindings?.[channel]!==actor||
+      state.enabled!==true) throw Error('未获授权的私人入口')
+  const data=state.reminisce??{version:1,ownerId:state.ownerId,names:{},items:[],seen:{},
+    pending:[],history:[],busy:false,lastContact:null}
+  if(data.version!==1||data.ownerId!==state.ownerId) throw Error('牵挂数据版本或归属不匹配')
+  return data
+}
+
+function viewOf(data) {
+  return structuredClone({names:data.names,items:data.items.filter(active),pending:data.pending,busy:data.busy})
+}
+
+function change(data,intent,meta,ref) {
+  const {op}=intent
+  if (op==='list') return {status:'list',...viewOf(data)}
+  if (op==='busy') {
+    data.busy=intent.busy
+    return {status:intent.busy?'busy':'available'}
+  }
+  if (op==='name') {
+    data.names[intent.role]=intent.value
+    return {status:'renamed',role:intent.role}
+  }
+  const clarify={status:'clarify',reply:op==='resolve'?'你说的是哪一件呀？':'这件事我还没对上，能说具体一点吗？'}
+  if(op==='clarify') return clarify
+  if(op==='create') {
+    const item={id:randomUUID(),topic:intent.topic,sourceRefs:[ref],visibility:'owner_private',
+      hint:intent.hint??null,question:intent.question??null,status:'open',revision:1,
+      sensitive:intent.sensitive||meta.sensitive===true,askCount:0,date:null,notBefore:null,
+      ...intent.timing}
+    data.items.push(item)
+    return {status:'open',id:item.id,revision:1,reply:'记住啦。'}
+  }
+  if(op==='context') {
+    const matches=data.items.filter(i=>i.hint===intent.hint&&i.status==='open'&&!i.sensitive&&i.question)
+    if(data.busy||matches.length!==1) return {status:'ignored'}
+    const [item]=matches
+    // This is a proposed in-conversation reply, never an autonomous delivery.
+    return {status:'context',id:item.id,revision:item.revision,reply:item.question+'呀？'}
+  }
+  // Never silently fall back to a different item after a stale reply reference.
+  const matches=data.items.filter(i=>
+    (active(i)||op==='forget') &&
+    (!meta.targetId||i.id===meta.targetId) &&
+    (!meta.replyEventId||i.sourceRefs.includes(meta.replyEventId)))
+  if(matches.length!==1) return clarify
+  const [item]=matches
+  if (meta.expectedRevision!=null && meta.expectedRevision!==item.revision) return clarify
+  if(op==='forget') {
+    data.items=data.items.filter(i=>i!==item)
+    // Unknown deliveries still block retries, but keep no item association.
+    for(const claim of data.pending) if(claim.id===item.id) delete claim.id
+    return {status:'forgotten',reply:'这条牵挂已删除，原聊天和备份未清除。'}
+  }
+  switch(op) {
+    case 'move': Object.assign(item,intent.timing); break
+    case 'edit': item.topic=intent.topic; item.hint=null; item.question=null; break
+    case 'pause': item.status='paused'; break
+    case 'resume':
+      if (item.status!=='paused') return clarify
+      item.status=item.askCount?'asked':'open'
+      break
+    case 'cancel': item.status='cancelled'; break
+    case 'resolve': item.status='resolved'; break
+    default: throw Error('未知操作')
+  }
+  item.sensitive ||= intent.sensitive===true || meta.sensitive===true
+  item.revision++
+  item.sourceRefs.push(ref)
+  return {status:item.status,id:item.id,revision:item.revision}
+}
+
+function candidate(state,principal,cfg,now) {
+  const data=access(state,principal)
+  const {hour,date}=local(now,cfg.zone)
+  const [from,to]=cfg.quiet
+  const quiet=from>to?hour>=from||hour<to:hour>=from&&hour<to
+  if (quiet||data.busy||state.allowPreview!==true||data.pending.length||
+      (data.lastContact!==null && now-data.lastContact<cfg.cooldownMinutes*60000)) return null
+  if(data.history.filter(at=>local(at,cfg.zone).date===date).length>=cfg.dailyLimit) return null
+  const item=data.items.filter(i=>['open','asked'].includes(i.status) && !i.sensitive &&
+    i.visibility==='owner_private' && i.askCount<cfg.perLoopLimit &&
+    i.notBefore!=null && now>=i.notBefore && now-i.notBefore<86400000 &&
+    (i.lastAsk==null||local(i.lastAsk,cfg.zone).date!==date))
+    .sort((a,b)=>a.notBefore-b.notBefore)[0]
+  if (!item) return null
+  return {id:item.id,revision:item.revision,channel:principal.channel,
+    text:item.topic.endsWith('怎么样')?item.topic+'啦？':'上次说的「'+item.topic+'」，后来怎么样啦？'}
+}
+
+function createReminisce(port,options) {
+  const cfg=policy(options)
+  return Object.freeze({
+    view(principal) { return viewOf(access(port.read(),principal)) },
+    preview(principal) { return candidate(port.read(),principal,cfg,port.now()) },
+    async receive(principal) {
+      const meta=structuredClone(principal)
+      return port.tx(state=>{
+        const data=access(state,meta)
+        const {eventId,messageId,channel,actor}=meta
+        const event=state.event(eventId)
+        if(!eventId||!messageId||!event||event.id!==eventId||event.channel!==channel||event.actor!==actor||
+           event.messageId!==messageId||event.ownerDirect!==true||!Number.isFinite(event.at)) {
+          throw Error('无法核实原私信事件')
+        }
+        const key=fingerprint([channel,messageId])
+        if(Object.hasOwn(data.seen,key)) return {status:'duplicate'}
+        const intent=parse(event.text,event.at,event.zone??cfg.zone,meta.confirmed===true)
+        state.reminisce=data
+        data.lastContact=Math.max(data.lastContact??0,event.at)
+        if(intent.op==='ignored') return {status:'ignored'}
+        data.seen[key]=true
+        // An out-of-order correction must never overwrite a newer decision.
+        if (data.lastChange!=null && event.at<data.lastChange && intent.op!=='list') {
+          return {status:'clarify',reply:'这条消息到得有点晚，按哪个版本来呀？'}
+        }
+        if (!['list','context','clarify'].includes(intent.op)) data.lastChange=event.at
+        return change(data,intent,meta,eventId)
+      })
+    }
+  })
+}
+
+// A deterministic receipt simulator only. Not exposed as a DSH service.
+
+
+
+function simulation(port,options) {
+  const cfg=policy(options)
+  const calls=[]
+  async function confirm(token,outcome) {
+    if (!['sent','not-sent'].includes(outcome)) throw Error('需要明确回执')
+    return port.tx(state=>{
+      const data=state.reminisce
+      const pending=data?.pending.find(p=>p.token===token)
+      if(!pending||data.ownerId!==state.ownerId) throw Error('无待核对记录')
+      data.pending=data.pending.filter(p=>p!==pending)
+      if(outcome==='sent') {
+        const item=data.items.find(i=>i.id===pending.id)
+        data.history.push(pending.at)
+        if(item) {
+          item.askCount++
+          item.lastAsk=pending.at
+          if(item.status==='open') item.status='asked'
+          item.revision++
+        }
+      }
+      return outcome
+    })
+  }
+  async function send(principal,draft,outcome='sent') {
+    const actor=structuredClone(principal)
+    const ticket=structuredClone(draft)
+    const token=await port.tx(state=>{
+      const now=port.now()
+      const current=candidate(state,actor,cfg,now)
+      if(!ticket||!current||Object.keys(current).some(k=>ticket[k]!==current[k])) return null
+      const claim={id:current.id,channel:actor.channel,at:now,token:randomUUID()}
+      access(state,actor).pending.push(claim)
+      return claim.token
+    },committed=>{
+      if(committed) calls.push({token:committed,channel:actor.channel})
+      return committed
+    })
+    if(!token) return 'blocked'
+    if(outcome==='timeout') return 'unknown'
+    return confirm(token,outcome)
+  }
+  return {calls,send,confirm}
+}
+
+// Portable example. The host owns the transaction, binding map and inbox.
+// Only the reminisce field can be changed by this adapter.
+function fixturePort(store) {
+  function project(s) {
+    return {
+      ownerId:s.ownerId, bindings:s.bindings, enabled:s.enabled, allowPreview:s.allowPreview,
+      get reminisce(){return s.reminisce},
+      set reminisce(data){s.reminisce=data},
+      event:id=>s.events.find(e=>e.id===id)
+    }
+  }
+  return {read:()=>project(store.read()), now:()=>store.now(),
+    tx:(fn,after)=>store.tx(s=>fn(project(s)),after)}
+}
+
+
+// Offline only. This fixture imitates a single shared store, never a transport.
+
+
+
+
+
+const config = {
+  "zone": "America/Los_Angeles",
+  "quiet": [22, 8],
+  "cooldownMinutes": 10,
+  "dailyLimit": 1,
+  "perLoopLimit": 1
+}
+
+const qq = {channel:'qq', actor:'30', verified:true, scope:'private', source:'direct'}
+const bili = {...qq, channel:'bili-dm', actor:'20'}
+
+function sandbox(file, options={}) {
+  let now = Date.parse('2026-12-18T18:00:00Z')
+  let memory = {events:[],ownerId:'demo-owner',enabled:true,allowPreview:true,bindings:{qq:'30','bili-dm':'20'}}
+  let tail = Promise.resolve()
+  const store = {
+    now:()=>now,
+    read() {
+
+      return structuredClone(memory)
+    },
+    tx(fn, after) {
+      const task = tail.then(async()=>{
+        const state = store.read()
+        const value = await fn(state)
+        memory = structuredClone(state)
+        return after ? after(value) : value
+      })
+      tail = task.catch(()=>{})
+      return task
+    }
+  }
+  const settings = {...config,...options}
+  const api = createReminisce(fixturePort(store),settings)
+  const sim = simulation(fixturePort(store),settings)
+  async function say(from, text, extra={}) {
+    const {messageId=randomUUID(), ...rest} = extra
+    const key = 'incoming:'+from.channel+':'+messageId
+    const event = await store.tx(s=>{
+      const old=s.events.find(e=>e.key===key)
+      if(old) return old
+      const e={id:randomUUID(),key,at:now,messageId,channel:from.channel,actor:from.actor,
+        ownerDirect:from.verified===true && from.scope==='private' && from.source==='direct' &&
+          from.actor===s.bindings[from.channel],text}
+      s.events.push(e)
+      return e
+    })
+    return api.receive({...from,...rest, messageId,eventId:event.id})
+  }
+  return {store,api,sim,say, set:iso=>{now=Date.parse(iso)}, advance:minutes=>{now+=minutes*60000}}
+}
+
+const $=id=>document.getElementById(id)
+const stages=[
+ ['从 QQ 留下一件没定日期的事','QQ 记下约定'],
+ ['换到 B 站，给同一件事补日期','B 站补日期'],
+ ['指定什么时候再问，看看版本号的变化','指定询问时间'],
+ ['快进到周六下午，预览不会消耗次数','快进到 15:05'],
+ ['草稿已准备好。现在从 B 站取消约定','B 站取消'],
+ ['再试着发送刚才的旧草稿','检查旧草稿'],
+ ['旧草稿已拦截。你也可以自由试聊。','重新演示']
+]
+const statuses={open:'待跟进',paused:'已暂停',asked:'已问过',cancelled:'已取消',resolved:'已结束',available:'恢复空闲',busy:'暂不打扰',renamed:'称呼已更新',ignored:'这句没有触发牵挂。',duplicate:'已收到过这条消息。'}
+let f,port,stage,old,chat
+function node(tag,text,cls=''){
+ const n=document.createElement(tag);n.className=cls;n.textContent=text;return n
+}
+function action(text,fn){
+ const btn=node('button',text)
+ btn.onclick=()=>{free();return fn()}
+ return btn
+}
+function free(){stage=-1;old=null;$('log').textContent=''}
+function reset(){
+ f=sandbox();port=qq;stage=0;old=null;chat=[];$('text').value='';$('log').textContent=''
+ render()
+}
+function render(){
+ const wall=local(f.store.now(),config.zone)
+ $('time').textContent=wall.date+'   '+wall.time
+ $('step').textContent=stage<0?'自由体验':stage===6?'演示完成':'引导演示   '+(stage+1)+' / 6'
+ $('prompt').textContent=stages[stage]?.[0]??'切换平台试聊，也可以重新开始演示'
+ $('next').textContent=stages[stage]?.[1]??'重新演示'
+ $('qq').setAttribute('aria-pressed',String(port===qq))
+ $('bili').setAttribute('aria-pressed',String(port===bili))
+ const messages=$('messages')
+ messages.replaceChildren()
+ for(const line of chat){
+  const row=node('div','','line'+(line.mine?' mine':''))
+  row.append(node('small',line.by),node('div',line.text,'bubble'));messages.append(row)
+ }
+ if(!chat.length) messages.append(node('p','点上面的「QQ 记下约定」开始，或直接输入一句话。两个平台的消息会在这里按顺序展示。','muted'))
+ messages.scrollTop=messages.scrollHeight
+ const {items,names,busy}=f.api.view(port)
+ $('items').replaceChildren()
+ $('count').textContent=items.length+' 条 · 两端共享'
+ $('names').textContent='主人 · '+(names.owner??'未设称呼')+'　鱼 · '+(names.fish??'小鲸')
+ if(!items.length) $('items').append(node('p',chat.length?'没有待跟进的事项。':'留下约定后，这里会显示日期和跟进状态。','muted'))
+ for(const i of items) {
+   const row=node('div','','item')
+   row.append(node('strong',i.topic),node('p',statuses[i.status]+' · 第 '+i.revision+' 版 · 已问 '+i.askCount+' 次','muted'),
+    node('div',i.date?(i.date+(i.notBefore?' '+i.time+' 询问':' · 未约定询问时间')):'未定日期 · 不定时追问','muted'))
+   for(const text of [i.status==='paused'?'恢复':'暂停','完成了','取消','忘掉']) row.append(action(text,()=>say(text,{targetId:i.id})))
+   $('items').append(row)
+ }
+ const draft=f.api.preview(port)
+ $('draft').textContent=draft?.text??(busy?'主人在忙，先不打扰。':'现在没有要主动问的事。')
+ $('ask').disabled=!draft
+ $('calls').textContent='模拟询问 '+f.sim.calls.length+' 次'
+ $('quick').replaceChildren(...['查看牵挂','以后叫我阿澄',busy?'忙完了':'我在忙','明天 15:00 问我画展怎么样'].map(t=>action(t,()=>say(t))))
+}
+async function say(text,meta){
+ const r=await f.say(port,text,meta)
+ const by=port===qq?'QQ':'B 站'
+ chat.push({mine:true,by,text})
+ const listed=r.items?.map(i=>i.topic).join('、')||'暂时没有牵挂。'
+ chat.push({by:by+' · 模拟回复',text:r.reply??(r.status==='list'?listed:statuses[r.status]??r.status)})
+ render()
+}
+$('next').onclick=async()=>{
+ if(stage<0||stage===6) return reset()
+ const step=stage++
+ if(step===0) await say('记住，改天一起去玩。')
+ if(step===1){port=bili;await say('就这个周六吧')}
+ if(step===2){port=qq;await say('改到明天 15:00 问我')}
+ if(step===3){f.set('2026-12-19T23:05Z');old=f.api.preview(qq)}
+ if(step===4){port=bili;await say('这周不去了')}
+ if(step===5){
+   port=qq;f.advance(15)
+   const result=await f.sim.send(qq,old)
+   $('log').textContent=result==='blocked'?'已拦截。B 站的取消在 QQ 同样生效。':'请检查结果'
+ }
+ render()
+}
+$('reset').onclick=reset
+$('forward').onclick=()=>{free();f.advance(15);render()}
+$('ask').onclick=async()=>{
+ free();const draft=f.api.preview(port)
+ if(await f.sim.send(port,draft)==='sent')chat.push({by:'模拟询问 · '+(port===qq?'QQ':'B 站'),text:draft.text})
+ render()
+}
+$('qq').onclick=()=>{free();port=qq;render()}
+$('bili').onclick=()=>{free();port=bili;render()}
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const t=$('text').value.trim()
+ if(t){free();$('text').value='';await say(t)}
+}
+reset()
+</script>
+</html>

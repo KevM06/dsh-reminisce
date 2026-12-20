@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>牵挂 · Reminisce | 离线演示</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#153d40;--sea:#096f66;--quiet:#516f70;--line:#dce6e1}
+body{margin:0;color:var(--ink);font:15px/1.65 system-ui,"PingFang SC",sans-serif;background:#f4f7f2}
+main{max-width:1020px;margin:4vh auto;padding:0 24px}
+header,nav,.row,.tabs,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:12px 0 21px}
+h1{font:600 35px/1.25 "Songti SC",serif;margin:5px 0}
+h2{font-size:17px;margin:0}
+p{margin:6px 0}
+small,footer,.muted{font-size:13px;color:var(--quiet)}
+.brand{display:flex;align-items:center;gap:15px}
+svg{width:55px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid #ccdcd5;background:white;border-radius:10px;cursor:pointer;padding:7px 14px}
+button:hover{border-color:var(--sea);box-shadow:0 2px 6px #194d4120}
+button.primary,button[aria-pressed=true]{background:var(--sea);color:white;border-color:transparent}
+button:disabled{cursor:default;opacity:.48;box-shadow:none}
+nav{background:#113f43;color:#f7fffb;padding:20px 24px;border-radius:18px;margin-bottom:20px}
+nav small{color:#a9d9cc} nav button{color:#164542;background:#cff4de;border:none}
+nav strong{display:block;font-size:18px;letter-spacing:.3px}
+.layout{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+article,aside{border:1px solid var(--line);background:white;border-radius:18px;padding:22px;min-width:0}
+article{display:flex;flex-direction:column}
+section{min-width:0;display:flex;flex-direction:column;gap:16px}
+aside:first-child{flex:1}
+.tabs{gap:5px}
+.tabs button{padding:4px 14px}
+#messages{height:272px;overflow:auto;padding:14px 0;margin:14px 0;border-block:1px solid var(--line);flex-grow:1}
+.line{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-bottom:16px}
+.line.mine{align-items:flex-end}
+.bubble{background:#f1f4f1;padding:9px 14px;border-radius:5px 14px 14px 14px;max-width:92%;white-space:pre-line;overflow-wrap:anywhere}
+.mine .bubble{background:#dcf3e9;border-radius:14px 5px 14px 14px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;border:1px solid #ccdcd5;border-radius:10px;padding:9px 12px}
+#quick{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
+#quick button{font-size:13px;padding:4px 9px;color:var(--sea)}
+.item{border-top:1px solid var(--line);padding:14px 0 4px;margin-top:12px;overflow-wrap:anywhere}
+.item button{font-size:12px;margin:6px 5px 0 0;padding:3px 11px}
+#draft{background:#fcf6e7;padding:12px 14px;margin:12px 0;border-radius:10px;overflow-wrap:anywhere}
+#time{font-variant-numeric:tabular-nums;font-size:15px}
+#log{font-size:13px;color:var(--sea);min-height:21px}
+footer{padding:16px 0}footer button{padding:4px 10px;font-size:13px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}main{padding:0 13px;margin:1vh auto}article,aside,nav{padding:16px}#messages{height:205px}}
+</style>
+<main>
+<header><div class="brand">
+<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30" fill="#cbeade"/><path d="M9 30Q23 10 42 27L51 20 50 40 42 33Q23 50 9 30Z" fill="#0e695f"/><circle cx="20" cy="28" r="2.5" fill="white"/><circle cx="14" cy="15" r="3" fill="#0e695f"/></svg>
+<div><h1>牵挂 · Reminisce</h1><small>QQ 与 B 站跨平台私聊演示</small></div></div>
+<div><strong id="time"></strong><br><small>洛杉矶模拟时钟 · 仅在本页运行</small></div>
+</header>
+<nav><div><small id="step"></small><strong id="prompt"></strong></div><button id="next">开始演示</button></nav>
+<div class="layout">
+<article>
+<div class="row"><h2>模拟私聊</h2><div class="tabs"><button id="qq">QQ</button><button id="bili">B 站</button></div></div>
+<div id="messages" aria-live="polite"></div>
+<div id="quick"></div>
+<form><input id="text" maxlength="160" aria-label="私聊内容" placeholder="试试「记住，改天去书店」" autocomplete="off"><button class="primary">模拟发送</button></form>
+</article>
+<section>
+<aside><div class="row"><h2>共同记着的事</h2><small id="count"></small></div><div id="items"></div><p class="muted" id="names"></p></aside>
+<aside><div class="row"><h2>到点会问什么</h2><button id="forward">快进 15 分钟</button></div>
+<div id="draft"></div><div class="row"><button id="ask">模拟询问</button><small id="calls"></small></div><p id="log" aria-live="polite"></p></aside>
+</section></div>
+<footer><span>仅用虚构数据。无网络、无真实发送，刷新后清空。自由尝试会退出引导演示。</span><button id="reset">从头再来</button></footer>
+</main>
+<script type="module">
+/* INLINE_CORE */
+const $=id=>document.getElementById(id)
+const stages=[
+ ['从 QQ 留下一件没定日期的事','QQ 记下约定'],
+ ['换到 B 站，给同一件事补日期','B 站补日期'],
+ ['指定什么时候再问，看看版本号的变化','指定询问时间'],
+ ['快进到周六下午，预览不会消耗次数','快进到 15:05'],
+ ['草稿已准备好。现在从 B 站取消约定','B 站取消'],
+ ['再试着发送刚才的旧草稿','检查旧草稿'],
+ ['旧草稿已拦截。你也可以自由试聊。','重新演示']
+]
+const statuses={open:'待跟进',paused:'已暂停',asked:'已问过',cancelled:'已取消',resolved:'已结束',available:'恢复空闲',busy:'暂不打扰',renamed:'称呼已更新',ignored:'这句没有触发牵挂。',duplicate:'已收到过这条消息。'}
+let f,port,stage,old,chat
+function node(tag,text,cls=''){
+ const n=document.createElement(tag);n.className=cls;n.textContent=text;return n
+}
+function action(text,fn){
+ const btn=node('button',text)
+ btn.onclick=()=>{free();return fn()}
+ return btn
+}
+function free(){stage=-1;old=null;$('log').textContent=''}
+function reset(){
+ f=sandbox();port=qq;stage=0;old=null;chat=[];$('text').value='';$('log').textContent=''
+ render()
+}
+function render(){
+ const wall=local(f.store.now(),config.zone)
+ $('time').textContent=wall.date+'   '+wall.time
+ $('step').textContent=stage<0?'自由体验':stage===6?'演示完成':'引导演示   '+(stage+1)+' / 6'
+ $('prompt').textContent=stages[stage]?.[0]??'切换平台试聊，也可以重新开始演示'
+ $('next').textContent=stages[stage]?.[1]??'重新演示'
+ $('qq').setAttribute('aria-pressed',String(port===qq))
+ $('bili').setAttribute('aria-pressed',String(port===bili))
+ const messages=$('messages')
+ messages.replaceChildren()
+ for(const line of chat){
+  const row=node('div','','line'+(line.mine?' mine':''))
+  row.append(node('small',line.by),node('div',line.text,'bubble'));messages.append(row)
+ }
+ if(!chat.length) messages.append(node('p','点上面的「QQ 记下约定」开始，或直接输入一句话。两个平台的消息会在这里按顺序展示。','muted'))
+ messages.scrollTop=messages.scrollHeight
+ const {items,names,busy}=f.api.view(port)
+ $('items').replaceChildren()
+ $('count').textContent=items.length+' 条 · 两端共享'
+ $('names').textContent='主人 · '+(names.owner??'未设称呼')+'　鱼 · '+(names.fish??'小鲸')
+ if(!items.length) $('items').append(node('p',chat.length?'没有待跟进的事项。':'留下约定后，这里会显示日期和跟进状态。','muted'))
+ for(const i of items) {
+   const row=node('div','','item')
+   row.append(node('strong',i.topic),node('p',statuses[i.status]+' · 第 '+i.revision+' 版 · 已问 '+i.askCount+' 次','muted'),
+    node('div',i.date?(i.date+(i.notBefore?' '+i.time+' 询问':' · 未约定询问时间')):'未定日期 · 不定时追问','muted'))
+   for(const text of [i.status==='paused'?'恢复':'暂停','完成了','取消','忘掉']) row.append(action(text,()=>say(text,{targetId:i.id})))
+   $('items').append(row)
+ }
+ const draft=f.api.preview(port)
+ $('draft').textContent=draft?.text??(busy?'主人在忙，先不打扰。':'现在没有要主动问的事。')
+ $('ask').disabled=!draft
+ $('calls').textContent='模拟询问 '+f.sim.calls.length+' 次'
+ $('quick').replaceChildren(...['查看牵挂','以后叫我阿澄',busy?'忙完了':'我在忙','明天 15:00 问我画展怎么样'].map(t=>action(t,()=>say(t))))
+}
+async function say(text,meta){
+ const r=await f.say(port,text,meta)
+ const by=port===qq?'QQ':'B 站'
+ chat.push({mine:true,by,text})
+ const listed=r.items?.map(i=>i.topic).join('、')||'暂时没有牵挂。'
+ chat.push({by:by+' · 模拟回复',text:r.reply??(r.status==='list'?listed:statuses[r.status]??r.status)})
+ render()
+}
+$('next').onclick=async()=>{
+ if(stage<0||stage===6) return reset()
+ const step=stage++
+ if(step===0) await say('记住，改天一起去玩。')
+ if(step===1){port=bili;await say('就这个周六吧')}
+ if(step===2){port=qq;await say('改到明天 15:00 问我')}
+ if(step===3){f.set('2026-12-19T23:05Z');old=f.api.preview(qq)}
+ if(step===4){port=bili;await say('这周不去了')}
+ if(step===5){
+   port=qq;f.advance(15)
+   const result=await f.sim.send(qq,old)
+   $('log').textContent=result==='blocked'?'已拦截。B 站的取消在 QQ 同样生效。':'请检查结果'
+ }
+ render()
+}
+$('reset').onclick=reset
+$('forward').onclick=()=>{free();f.advance(15);render()}
+$('ask').onclick=async()=>{
+ free();const draft=f.api.preview(port)
+ if(await f.sim.send(port,draft)==='sent')chat.push({by:'模拟询问 · '+(port===qq?'QQ':'B 站'),text:draft.text})
+ render()
+}
+$('qq').onclick=()=>{free();port=qq;render()}
+$('bili').onclick=()=>{free();port=bili;render()}
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const t=$('text').value.trim()
+ if(t){free();$('text').value='';await say(t)}
+}
+reset()
+</script>
+</html>

@@ -1,0 +1,39 @@
+# Dependencies, build caches and local editors
+node_modules/
+coverage/
+.nyc_output/
+.cache/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local DSH profiles, credentials and private state
+.env
+.env.*
+!.env.example
+.dsh/
+*.local.json
+*.local.yml
+*.local.yaml
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db
+*.db-*
+*.tmp
+*.bak
+/memory/
+/data/
+/sessions/
+/backups/
+/profiles/
+/secrets/
+/output/
+
+# Distribution copies
+*.iso
+*.zip
+*.tgz

@@ -1,0 +1,41 @@
+{
+  "name": "dsh-reminisce",
+  "version": "0.1.0",
+  "description": "牵挂 · A DeepSeek Harness plugin that tracks plans across chats and previews follow-ups. Try the offline QQ and Bilibili demo.",
+  "type": "module",
+  "private": true,
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node examples/demo.js",
+    "build:demo": "node examples/build.js"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "memory",
+    "follow-up",
+    "qq",
+    "bilibili"
+  ],
+  "license": "UNLICENSED"
+}

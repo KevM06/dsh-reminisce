@@ -1,0 +1,7 @@
+{
+  "zone": "America/Los_Angeles",
+  "quiet": [22, 8],
+  "cooldownMinutes": 10,
+  "dailyLimit": 1,
+  "perLoopLimit": 1
+}
