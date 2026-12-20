@@ -81,6 +81,12 @@ async function recover() {
   const { drafts, winner } = await barrier()
   const claim = checkpoint(life, 0)
   assert.ok(claim.channel === callers[winner].channel && claim.at === due)
+  for (const caller of callers) {
+    const view = host.view(caller)
+    assert.equal(view.pending.length, 1)
+    assert.deepEqual(Object.keys(view.pending[0]).sort(), ['at', 'channel', 'id', 'revision'])
+    assert.equal(JSON.stringify(view).includes(claim.token), false)
+  }
   async function checkBlocked() {
     for (const [i, caller] of callers.entries()) {
       assert.equal(host.preview(caller), null)

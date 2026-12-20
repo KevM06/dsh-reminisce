@@ -11,14 +11,14 @@ const at = Date.parse('2026-12-18T18:00:00Z')
 const denied = /未获授权/
 const invalid = /无法核实/
 
-function observation({ actor }, text = '记住，改天去画展') {
+function observation({ actor }, text = '记住，改天去画展', messageId = '42') {
   return {
     id: 'ev-' + actor, kind: 'observed', origin: 'qq-channel', actor, at, target: 'qq:' + actor,
-    key: 'qq-channel:' + actor + ':42:user', text: '【QQ频道｜测试用户对鱼仔说】' + text,
+    key: 'qq-channel:' + actor + ':' + messageId + ':user', text: '【QQ频道｜测试用户对鱼仔说】' + text,
     data: {
       syncOrigin: 'qq-channel', source: 'astrbot-qq-shared-memory', channel: 'qq',
       channelRole: 'shared_owner_channel', accountRole: 'owner', ownerAccount: actor,
-      senderId: actor, selfId: 'example-bot', role: 'user', messageId: '42', canonical: true,
+      senderId: actor, selfId: 'example-bot', role: 'user', messageId, canonical: true,
     },
   }
 }
@@ -261,8 +261,65 @@ test('W14 主人停用主动联系、宿主准备问候或私信待核对时，�
     assert.deepEqual(await control.reserve(qq, draft), { status:'blocked' })
   }
   state.pending = { op:{ channel:'comment' } }
-  assert.equal((await control.reserve(qq, draft)).status, 'reserved')
+  const claim = await control.reserve(qq, draft)
+  assert.equal(claim.status, 'reserved')
   state.affect.initiativeBlocked = true
-  const [{ token }] = host.view(bili).pending
-  assert.equal(await control.settle(bili, token, 'not-sent'), 'not-sent')
+  const [pending] = host.view(bili).pending
+  assert.equal(Object.hasOwn(pending, 'token'), false)
+  assert.equal(await control.settle(bili, claim.token, 'not-sent'), 'not-sent')
+})
+
+test('W15 普通视图仅返回占位摘要，受信协调器仍可跨端结算', async () => {
+  const { host, dm, open, state } = fixture()
+  const control = createWhale01Control({ ...open, enableCoordination:true })
+  await host.receive(bili, dm.id)
+  const draft = host.preview(qq)
+  assert.ok(draft)
+  const claim = await control.reserve(qq, draft)
+  assert.equal(claim.status, 'reserved')
+  const { at, channel, id, revision } = claim
+  // Adding a private field later must not silently extend the public API.
+  state.reminisce.pending[0].receipt = { internal:claim.token }
+  for (const caller of [qq, bili]) {
+    const view = host.view(caller)
+    assert.equal(JSON.stringify(view).includes(claim.token), false)
+    assert.deepEqual(view.pending, [{ at, channel, id, revision }])
+    view.pending[0].channel = 'changed'
+    assert.equal(host.preview(caller), null)
+  }
+  assert.equal(state.reminisce.pending[0].channel, channel)
+  assert.equal(state.reminisce.pending[0].token, claim.token)
+  assert.equal(await control.settle(bili, claim.token, 'not-sent'), 'not-sent')
+  assert.deepEqual(host.view(qq).pending, [])
+})
+
+test('W16 未知回执在重启后的两端列表查询中仍保密，兼容旧占位', async () => {
+  const { host, dm, open, state } = fixture()
+  const control = createWhale01Control({ ...open, enableCoordination:true })
+  await host.receive(bili, dm.id)
+  const claim = await control.reserve(qq, host.preview(qq))
+  assert.equal(claim.status, 'reserved')
+  assert.equal(await control.settle(qq, claim.token, 'unknown'), 'unknown')
+  // Older stored reservations have no revision. Keep their shape on read.
+  delete state.reminisce.pending[0].revision
+  state.reminisce.pending[0].internal = { alias:claim.token }
+  const reopened = createWhale01Host(open)
+  for (const [i, text] of ['查看牵挂','牵挂列表','还有什么待办','查看待办'].entries()) {
+    const caller = i % 2 ? bili : qq
+    const messageId = 'list-' + i
+    const event = caller === qq ? observation(qq, text, messageId) : {
+      ...dm, key:'incoming:bili-dm:' + messageId, externalMessageId:messageId, text,
+    }
+    event.id = 'query-' + i
+    event.at = open.life.now()
+    state.events.push(event)
+    const result = await reopened.receive(caller, event.id)
+    assert.equal(result.status, 'list')
+    assert.equal(JSON.stringify(result).includes(claim.token), false)
+    assert.deepEqual(result.pending, [{ channel:'qq', at:claim.at, id:claim.id }])
+  }
+  assert.equal(state.reminisce.pending[0].token, claim.token)
+  assert.equal(await control.settle(bili, claim.token, 'sent'), 'sent')
+  assert.equal(reopened.view(qq).items[0].askCount, 1)
+  assert.deepEqual(reopened.view(qq).pending, [])
 })

@@ -13,7 +13,8 @@ test('T21 离线网页六步引导、自由试聊与重置',async()=>{
   const ui=Object.fromEntries([...html.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],make()]))
   const form=make()
   const document={getElementById:id=>ui[id],createElement:make,querySelector:()=>form}
-  runInNewContext(source,{document,structuredClone,crypto:webcrypto})
+  const {sandbox,qq,bili}=runInNewContext(source+'\n;({sandbox,qq,bili})',
+    {document,structuredClone,crypto:webcrypto})
   for(let i=0;i<4;i++) await ui.next.onclick()
   assert.match(ui.draft.textContent,/一起去玩/)
   await ui.next.onclick()
@@ -27,4 +28,16 @@ test('T21 离线网页六步引导、自由试聊与重置',async()=>{
   assert.match(ui.count.textContent,/1 条/)
   ui.reset.onclick()
   assert.match(ui.count.textContent,/0 条/)
+
+  // Exercise the embedded core as well as the displayed UI. An outdated
+  // generated file would still expose a token even if the UI never prints it.
+  const f=sandbox()
+  await f.say(qq,'明天 15:00 问我画展怎么样')
+  f.set('2026-12-19T23:01Z')
+  assert.equal(await f.sim.send(qq,f.api.preview(qq),'timeout'),'unknown')
+  for(const result of [f.api.view(qq),await f.say(bili,'查看牵挂')]) {
+    assert.equal(result.pending.length,1)
+    assert.equal(Object.hasOwn(result.pending[0],'token'),false)
+    assert.equal(JSON.stringify(result).includes(f.sim.calls[0].token),false)
+  }
 })

@@ -33,7 +33,10 @@ test('Q01 跨端及同端多个会话同时争抢，仅一份占位，竞争结�
   const [{ status, ...claim }] = winners
   assert.equal(claim.id, draft.id)
   assert.deepEqual(Object.keys(claim).sort(), ['at', 'channel', 'id', 'revision', 'token'])
-  assert.deepEqual(f.api.view(bili).pending, [claim])
+  const { token: reservedToken, ...publicClaim } = claim
+  assert.equal(typeof reservedToken, 'string')
+  assert.deepEqual(f.api.view(bili).pending, [publicClaim])
+  assert.equal(Object.hasOwn(f.api.view(bili).pending[0], 'token'), false)
   assert.equal(f.api.view(qq).items[0].askCount, 0)
   const results = await Promise.allSettled(callers.map(p => session(f).settle(p, claim.token, 'sent')))
   assert.equal(results.filter(r => r.value === 'sent').length, 1)
@@ -57,7 +60,8 @@ test('Q02 未返回回执即重启，未知状态跨天不释放，仍能从另�
   h.set('2026-12-20T16:00Z')
   assert.equal(h.api.preview(bili), null)
   assert.deepEqual(await session(h).reserve(qq, draft), blocked)
-  assert.equal(h.api.view(qq).pending[0].token, token)
+  assert.equal(Object.hasOwn(h.api.view(qq).pending[0], 'token'), false)
+  assert.equal(h.store.read().reminisce.pending[0].token, token)
   assert.equal(await session(h).settle(bili, token, 'sent'), 'sent')
   assert.deepEqual(h.store.read().reminisce.history, [at])
   assert.match(h.api.preview(bili).text, /书展/)
@@ -127,6 +131,9 @@ test('Q06 迟到回执只计原发送，不复活已删除或取消的事项，�
     if (text === '忘掉') {
       assert.doesNotMatch(JSON.stringify(before), /画展/)
       assert.equal(Object.hasOwn(before.pending[0], 'id'), false)
+      const [detached] = f.api.view(bili).pending
+      assert.equal(Object.hasOwn(detached, 'id'), false)
+      assert.equal(Object.hasOwn(detached, 'token'), false)
     }
     await session(f).settle(qq, token, 'sent')
     const after = f.store.read().reminisce
@@ -148,7 +155,8 @@ test('Q07 明确未发可重试，失效令牌或无效结果不能释放新占�
   assert.notEqual(first.token, second.token)
   await assert.rejects(c.settle(qq, first.token, 'sent'), /无待核对/)
   await assert.rejects(c.settle(qq, second.token, 'timeout'), /需要明确回执/)
-  assert.equal(f.api.view(qq).pending[0].token, second.token)
+  assert.equal(Object.hasOwn(f.api.view(qq).pending[0], 'token'), false)
+  assert.equal(f.store.read().reminisce.pending[0].token, second.token)
   assert.deepEqual(f.store.read().reminisce.history, [])
 })
 
@@ -188,7 +196,8 @@ test('Q09 占位和结算遇到写入失败都不虚报，待核对状态可恢�
   const { token } = await session(f).reserve(qq, draft)
   f.store.tx = fail
   await assert.rejects(session(f).settle(qq, token, 'sent'), /disk full/)
-  assert.equal(f.api.view(qq).pending[0].token, token)
+  assert.equal(Object.hasOwn(f.api.view(qq).pending[0], 'token'), false)
+  assert.equal(f.store.read().reminisce.pending[0].token, token)
   assert.deepEqual(f.store.read().reminisce.history, [])
   f.store.tx = tx
   assert.equal(await session(f).settle(bili, token, 'sent'), 'sent')
@@ -208,6 +217,8 @@ test('Q10 入队时复制参数，拿锁后按最新时钟和状态判断，返�
   draft.text = '其他'
   const claim = await ready
   assert.equal(claim.status, 'reserved')
+  const originalToken = claim.token
   claim.token = 'changed'
-  assert.notEqual(f.api.view(qq).pending[0].token, claim.token)
+  assert.equal(f.store.read().reminisce.pending[0].token, originalToken)
+  assert.equal(Object.hasOwn(f.api.view(qq).pending[0], 'token'), false)
 })

@@ -264,12 +264,14 @@ test('C10 发送超时后跨平台不补发，人工确认回执后才计一次'
   assert.equal(await sim.send(qq, draft, 'timeout'), 'unknown')
   assert.equal(sim.calls.length, 1)
   assert.equal(k.host.preview(bili), null)
+  const reservedToken = sim.calls[0].token
   const [pending] = k.host.view(bili).pending
   assert.equal(pending.channel, 'qq')
+  assert.equal(Object.hasOwn(pending, 'token'), false)
   k.advance(1440)
   assert.equal(k.host.preview(qq), null)
   assert.equal(k.host.preview(bili), null)
-  await sim.confirm(pending.token, 'sent')
+  await sim.confirm(reservedToken, 'sent')
   assert.equal(k.host.view(qq).items[0].askCount, 1)
   assert.equal(sim.calls.length, 1)
 })

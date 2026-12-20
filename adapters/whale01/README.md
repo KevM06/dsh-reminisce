@@ -37,7 +37,8 @@ const suggestion = host.preview(principal) // 预览关闭时返回 null
 - QQ 只接收已绑定账号的规范化 `observed` 事件。校验频道、角色、来源、发送者、目标和宿主去重键。原文优先使用 `data.rawText`，旧记录仅移除受控的开头标签。绑定账号之间共享事项，但消息编号按原始账号区分。
 - B 站只接受 `life.identity.owner.mid` 对应的私聊 `received` 事件。目标、可见性、主人标记、回执编号和事件键必须一致。分享卡片不进入此路径。
 - 进入写事务后再次核对绑定及原事件。宿主负责验证传入的身份和事件归属，适配器中的字段检查不能取代平台鉴权。[第二轮隔离验收](../../TESTS.md#round-2) 通过目标版本的入口函数核对了合成事件。换用其他宿主版本时应重新核对字段。
-- 不要把 `view` 的完整结果交给模型或其他会话。应按权限筛选，排除待核对令牌、敏感及暂停事项。原始事件已归档且热事件表中找不到时，本版拒绝入账。
+- `view` 和 `receive` 的列表回复共用一份字段白名单。`pending` 每条只包含 `channel`、`at` 和仍存在的 `id`、`revision`。已遗忘的记录不再返回事项 ID，旧记录可以没有修订号。两条路径都不会返回 `token`。
+- 不要把完整结果交给模型或其他会话。应按权限排除敏感及暂停事项。原始事件已归档且热事件表中找不到时，本版拒绝入账。
 - 默认“忘掉”只清理插件自己的事项。受信宿主可以显式接入下方的关联清理扩展。宿主的归纳、召回和真实发送链由宿主维护。
 
 ## 控制接口
@@ -59,6 +60,7 @@ if (claim.status === 'reserved') {
 ```
 
 - `enableCoordination` 默认关闭。占位在同一宿主事务中复查身份、草稿内容、修订、时间、暂停和预算，不合格返回 `blocked`。占位成功也不会发送。宿主有待核对私信、正在准备主动联系或主人已禁止主动联系时，预览和占位均让出机会。
+- 受信协调器从成功的 `reserve` 结果取得令牌。重启后仅通过受保护的宿主存储恢复原占位，禁止把原始记录交给普通调用方或写入日志。无法核对时保留未知状态。
 - 主人所有渠道共用一个待核对位置。超时、重启或 `unknown` 不会释放它。核对后任一仍有权限的宿主入口均可结算。`not-sent` 释放机会，`sent` 以占位时间计入预算。回执晚于改期或遗忘时不覆盖当前事项。重复令牌无效。
 - 该协议只约束使用它的调用方。宿主仍须统一旧调度器、草稿和最终发送闸门。真实平台回执、占位后撤权与实际派发之间的竞态尚未验收。不要把测试占位当作外发许可。
 
@@ -89,6 +91,8 @@ if (claim.status === 'reserved') {
 ## Integration notes
 
 Pass an authenticated private principal to every call. The host must verify the raw sender, classify direct messages, and commit the original event first. Use a live Set for revocable QQ accounts. Supply a separate store for each owner. By default, the adapter updates only the host's Reminisce substate and starts no sender or timer. Both intake and scheduled previews default to off. In this mode, forgetting an item leaves the host's original messages and backups intact.
+
+Views and list replies expose only `channel`, `at`, and any existing `id` and `revision` on a pending reservation. Recover the original token only from the trusted reservation result or protected host state. Never forward raw records to a model, chat or log.
 
 Only a trusted coordinator should import `dsh-reminisce/adapters/whale01/control`. Opt in with `enableCoordination: true` to reserve a preview and reconcile its outcome. An unknown receipt blocks all channels until explicitly settled. For linked erasure, a separate synchronous host hook must acknowledge the exact sources inside the same transaction. If index rebuilding fails, retry `repairIndex` after restart. Neither option enables a live sender or erases archives.
 

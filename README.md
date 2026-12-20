@@ -35,7 +35,7 @@ node examples/demo.js
 node --test
 ```
 
-第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令默认运行 47 项独立测试，跳过 19 项需要宿主源码的测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
+第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令默认运行 49 项独立测试，跳过 19 项需要宿主源码的测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
 
 ### 什么时候会问
 
@@ -53,10 +53,10 @@ node --test
 | 接口 | 用途 |
 | --- | --- |
 | `await app.receive(event)` | 根据已核验的事件引用更新状态，等事务提交后再确认。 |
-| `app.view(principal)` | 查看待跟进事项、称呼、忙闲与待核对记录。 |
+| `app.view(principal)` | 查看待跟进事项、称呼、忙闲与待核对摘要。视图和列表回复均不返回协调令牌。 |
 | `app.preview(principal)` | 取一条符合条件的草稿，无合适事项时返回 `null`。 |
 
-**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。设置 `WHALE01_SOURCE` 后可运行全部 66 项测试。
+**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。设置 `WHALE01_SOURCE` 后可运行全部 68 项测试。
 
 **[第三轮开发版](./TESTS.md#round-3)** · 可信宿主可以单独启用跨端占位和回执核对。两端同时拿到草稿时，只有一端能占位。回执未知时，即使重启也不会自动补发。若另行接入宿主清理函数，遗忘还可核对关联的近期记录和搜索索引。默认仍只删除牵挂，归档和备份不会改动。仓库不包含宿主补丁或真实发送器。
 
@@ -98,7 +98,7 @@ node examples/demo.js
 node --test
 ```
 
-The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs 47 standalone checks and skips 19 that require host source code by default. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
+The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs 49 standalone checks and skips 19 that require host source code by default. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
 
 ### Follow-up rules
 
@@ -116,10 +116,10 @@ The [CLI check](#dsh-cli) registers the `reminisce` service. The host supplies v
 | API | Behavior |
 | --- | --- |
 | `await app.receive(event)` | Update state using a verified event reference. Wait for the commit before acknowledging it. |
-| `app.view(principal)` | Read pending plans, names, availability, and deliveries awaiting reconciliation. |
+| `app.view(principal)` | Read plans, names, availability and pending delivery summaries. Views and list replies omit reservation tokens. |
 | `app.preview(principal)` | Return one eligible draft or `null`. |
 
-To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. Set `WHALE01_SOURCE` to run all 66 tests.
+To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. Set `WHALE01_SOURCE` to run all 68 tests.
 
 **[Round 3 development build](./TESTS.md#round-3)** · A trusted host can opt into cross-channel reservations and receipt reconciliation. Only one contender can reserve a draft. An unknown outcome blocks retries across restarts. An optional host hook can also clear linked recent records and rebuild the search index. By default, forgetting is limited to plugin state. Archives and backups are outside the hook's scope. The repository includes neither a host patch nor a live sender.
 

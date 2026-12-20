@@ -129,9 +129,12 @@ test('T10 模拟超时、重启、待核对与确认',async t=>{
   const g=sandbox(file)
   g.set('2026-12-20T23:05Z')
   assert.equal(g.api.preview(bili),null)
+  const token=g.store.read().reminisce.pending[0].token
+  assert.equal(token,f.sim.calls[0].token)
   const [pending]=g.api.view(bili).pending
   assert.equal(pending.channel,'qq')
-  await g.sim.confirm(pending.token,'sent')
+  assert.equal(Object.hasOwn(pending,'token'),false)
+  await g.sim.confirm(token,'sent')
   assert.equal(g.api.view(qq).items[0].askCount,1)
   assert.equal(g.api.preview(bili),null)
 })

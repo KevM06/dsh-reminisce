@@ -214,7 +214,15 @@ function access(state,principal) {
 }
 
 function viewOf(data) {
-  return structuredClone({names:data.names,items:data.items.filter(active),pending:data.pending,busy:data.busy})
+  // Both view() and list replies cross the coordinator's trust boundary.
+  // Expose only public fields, including on older or detached reservations.
+  const pending=data.pending.map(({channel,at,id,revision})=>{
+    const summary={channel,at}
+    if(id!=null) summary.id=id
+    if(revision!=null) summary.revision=revision
+    return summary
+  })
+  return structuredClone({names:data.names,items:data.items.filter(active),pending,busy:data.busy})
 }
 
 function change(data,intent,meta,ref,forgetSources) {

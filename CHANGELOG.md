@@ -2,6 +2,12 @@
 
 ## Unreleased · 牵挂
 
+### F001 · 协调令牌保护 / Reservation token privacy
+
+普通视图和列表回复只返回待核对摘要。令牌保留在内部存储及受信协调器的占位结果中，重启后仍能核对旧回执。离线演示同步修复。新增 W15、W16，扩展 T21 和 C21。
+
+Views and list replies now expose only public reservation fields. The trusted coordinator retains its token for reconciliation across restarts. The offline demo uses the same projection.
+
 ### 第三轮隔离开发 · Round 3
 
 - 新增单独导入的控制接口和跨端占位协议。模拟器复用同一逻辑。宿主已有在途私信或主动计划时抑制预览，未知回执跨重启保留。
