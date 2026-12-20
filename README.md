@@ -56,6 +56,8 @@ node --test
 | `app.view(principal)` | 查看待跟进事项、称呼、忙闲与待核对记录。 |
 | `app.preview(principal)` | 取一条符合条件的草稿，无合适事项时返回 `null`。 |
 
+**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。普通测试运行 31 项，未指定 `WHALE01_SOURCE` 时另外 19 项宿主测试会明确跳过。
+
 完整接口见 [宿主接入指南](./HANDOFF.md) 和 [示例适配器](./examples/port.js)。[测试记录](./TESTS.md) 区分了模拟测试与实际 DSH 挂载验证。真实平台联调、跨进程写入协调和发送授权需要在目标环境另行验证。
 
 **许可** · 本仓库公开展示源码，目前未附开源许可证。
@@ -112,6 +114,8 @@ The [CLI check](#dsh-cli) registers the `reminisce` service. The host supplies v
 | `await app.receive(event)` | Update state using a verified event reference. Wait for the commit before acknowledging it. |
 | `app.view(principal)` | Read pending plans, names, availability, and deliveries awaiting reconciliation. |
 | `app.preview(principal)` | Return one eligible draft or `null`. |
+
+To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. The default test run covers 31 checks and skips 19 host tests unless `WHALE01_SOURCE` is set.
 
 See the [adapter example](./examples/port.js), [integration guide](./HANDOFF.md) and [test report](./TESTS.md). The two detailed guides are in Chinese. Live platform connections, multi-process coordination, and delivery authorization still need verification in the target environment.
 

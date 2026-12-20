@@ -7,11 +7,13 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
+    "./adapters/whale01": "./adapters/whale01/bridge.js",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "lib",
+    "adapters",
     "cordis.patch.yml",
     "README.md"
   ],
