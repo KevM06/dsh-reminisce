@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWhale01Host } from 'dsh-reminisce/adapters/whale01'
+import { createWhale01Control } from 'dsh-reminisce/adapters/whale01/control'
 
 const qq = { channel: 'qq', actor: 'example-A', scope: 'private', source: 'direct', verified: true }
 const alt = { ...qq, actor: 'example-B' }
@@ -108,7 +109,8 @@ test('W05 recheck revocation and event provenance after acquiring the write lock
 test('W06 reject inconsistent QQ routing, provenance and public observations',async()=>{
   for (const patch of [{key:''}, {target:'group:x'}, {actor:'stranger'},
        {data:{channelRole:'group'}}, {data:{visibility:'public'}}, {data:{syncOrigin:'model'}},
-       {data:{senderId:''}}, {data:{selfId:qq.actor}}, {data:{canonical:false}}, {data:{role:'assistant'}}]) {
+       {channel:'group'}, {visibility:'public'}, {verifiedRole:'self'}, {deleted:true}, {withdrawn:true},
+       {data:{selfId:undefined}}, {data:{senderId:''}}, {data:{selfId:qq.actor}}, {data:{canonical:false}}, {data:{role:'assistant'}}]) {
     const {host,a}=fixture()
     if (patch.data) Object.assign(a.data,patch.data)
     else Object.assign(a,patch)
@@ -140,4 +142,127 @@ test('W08 host policy and persisted pause independently suppress previews',async
   assert.equal(host.preview(bili),null)
   life.policy.enabled=false
   assert.throws(()=>host.view(qq),denied)
+})
+
+test('W09 协调权限独立于普通入口，撤权后无法占位和结算', async () => {
+  const { open, host, dm, accounts } = fixture()
+  await host.receive(bili, dm.id)
+  const draft = host.preview(qq)
+  assert.ok(draft)
+  const disabled = createWhale01Control(open)
+  await assert.rejects(disabled.reserve(qq, draft), /未启用/)
+  await assert.rejects(disabled.settle(qq, 'fake', 'sent'), /未启用/)
+  await assert.rejects(disabled.repairIndex(bili), /未启用/)
+  assert.throws(() => createWhale01Control({ ...open, enableCoordination:'true' }), /布尔值/)
+  const enabled = createWhale01Control({ ...open, enableCoordination:true })
+  assert.deepEqual(Object.keys(enabled).sort(), ['repairIndex', 'reserve', 'settle'])
+  const claim = await enabled.reserve(qq, draft)
+  assert.equal(claim.status, 'reserved')
+  accounts.delete(qq.actor)
+  await assert.rejects(enabled.reserve(qq, draft), denied)
+  await assert.rejects(enabled.settle(qq, claim.token, 'sent'), denied)
+  assert.equal(await enabled.settle(bili, claim.token, 'not-sent'), 'not-sent')
+})
+
+function privacyFixture() {
+  const f = fixture()
+  f.state.revision = 7
+  f.life.rebuildIndex = () => ({ status:'ok', revision:f.state.revision })
+  f.dm.text = '把这件事忘掉'
+  const redactSources = (state, ids) => {
+    assert.deepEqual(ids, [f.a.id])
+    state.events = state.events.filter(e => !ids.includes(e.id))
+    return { scope:'linked-hot', sources:ids.length, memories:0 }
+  }
+  const opts = { ...f.open, redactSources }
+  return { ...f, opts, host:createWhale01Host(opts), control:createWhale01Control(opts) }
+}
+
+test('W10 关联遗忘要求明确目标和版本，忽略消息附带的伪造来源', async () => {
+  for (const exact of [false, true]) {
+    const { a, dm, host, state, control } = privacyFixture()
+    const { id, revision } = await host.receive(qq, a.id)
+    const result = await host.receive(bili, dm.id, {
+      targetId:id, expectedRevision:exact ? revision : undefined, sourceRefs:[dm.id],
+    })
+    assert.equal(result.status, exact ? 'forgotten' : 'clarify')
+    assert.equal(host.view(qq).items.length, exact ? 0 : 1)
+    assert.equal(state.events.some(e => e.id === a.id), !exact)
+    if (exact) assert.deepEqual(result.linked, { scope:'linked-hot', sources:1, memories:0, index:'rebuilt' })
+    assert.equal(await control.repairIndex(qq), 'idle')
+  }
+})
+
+test('W11 宿主拒绝、缺少回执或来源撤权时整笔回滚，不能虚报已忘掉', async () => {
+  for (const mode of ['reject','invalid','revoked','archived']) {
+    const { a, dm, opts, state, accounts } = privacyFixture()
+    const host = createWhale01Host({ ...opts, redactSources(s, ids) {
+      opts.redactSources(s, ids)
+      if (mode === 'reject') throw Error('mixed')
+      return { scope:'linked-hot', sources:0, memories:0 }
+    } })
+    const { id, revision } = await host.receive(qq, a.id)
+    if (mode === 'revoked') accounts.delete(qq.actor)
+    if (mode === 'archived') state.events = state.events.filter(e => e.id !== a.id)
+    const before = structuredClone(state)
+    await assert.rejects(host.receive(bili, dm.id, { targetId:id, expectedRevision:revision }),
+      /mixed|未确认|归档或已撤权/)
+    assert.deepEqual(state, before)
+  }
+})
+
+test('W12 索引重建失败时保留重试标志，重启后核对版本并按权限修复', async () => {
+  const { a, dm, host, life, state, accounts, opts } = privacyFixture()
+  const { id, revision } = await host.receive(qq, a.id)
+  life.rebuildIndex = () => { throw Error('fixture only') }
+  const result = await host.receive(bili, dm.id, { targetId:id, expectedRevision:revision })
+  assert.equal(result.linked.index, 'pending')
+  assert.match(result.reply, /待核对/)
+  assert.equal(host.view(bili).items.length, 0)
+  assert.equal(state.reminisce.indexPending, true)
+  assert.equal(JSON.stringify(state.reminisce).includes(a.id), false)
+  const reopened = createWhale01Control(opts)
+  accounts.delete(qq.actor)
+  await assert.rejects(reopened.repairIndex(qq), denied)
+  life.rebuildIndex = () => ({ status:'ok', revision:1 })
+  await assert.rejects(reopened.repairIndex(bili), /版本/)
+  assert.equal(state.reminisce.indexPending, true)
+  life.rebuildIndex = () => ({ status:'ok', revision:state.revision })
+  assert.equal(await reopened.repairIndex(bili), 'rebuilt')
+  assert.equal(await reopened.repairIndex(bili), 'idle')
+  assert.equal(state.reminisce.indexPending, undefined)
+})
+
+test('W13 默认遗忘不扩大范围，缺失宿主能力时拒绝启用', async () => {
+  const { a, dm, open, host, state } = fixture()
+  assert.throws(() => createWhale01Host({ ...open, redactSources() {} }), /rebuildIndex/)
+  dm.text = '忘掉'
+  const { id, revision } = await host.receive(qq, a.id)
+  const result = await host.receive(bili, dm.id, { targetId:id, expectedRevision:revision, redactSources:true })
+  assert.equal(result.status, 'forgotten')
+  assert.equal(result.linked, undefined)
+  assert.ok(state.events.some(e => e.id === a.id))
+})
+
+test('W14 主人停用主动联系、宿主准备问候或私信待核对时，两端均让出机会', async () => {
+  const { host, dm, open, state } = fixture()
+  const control = createWhale01Control({ ...open, enableCoordination:true })
+  await host.receive(bili, dm.id)
+  const draft = host.preview(qq)
+  assert.ok(draft)
+  for (const patch of [
+    { affect:{ initiativeBlocked:true } },
+    ...['generating', 'ready', 'dispatching', 'uncertain'].map(status =>
+      ({ affect:{ pendingInitiative:{ status } } })),
+    { pending:{ op:{ channel:'dm', phase:'prepared' } } },
+  ]) {
+    Object.assign(state, { affect:{}, pending:{} }, patch)
+    assert.equal(host.preview(bili), null)
+    assert.deepEqual(await control.reserve(qq, draft), { status:'blocked' })
+  }
+  state.pending = { op:{ channel:'comment' } }
+  assert.equal((await control.reserve(qq, draft)).status, 'reserved')
+  state.affect.initiativeBlocked = true
+  const [{ token }] = host.view(bili).pending
+  assert.equal(await control.settle(bili, token, 'not-sent'), 'not-sent')
 })

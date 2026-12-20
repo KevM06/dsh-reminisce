@@ -1,6 +1,6 @@
 # 牵挂 · 可选的 lifeStore 适配器
 
-适用于使用 `dsh-bili-whale` 1.1.0 存储接口的开发环境。宿主先完成私聊鉴权、消息分类和原事件写入。适配器根据该事件的 ID，从同一份 `lifeStore` 中读取原文，在现有事务里更新 `state.reminisce`。它不重复写入事件，不建新库，不启动调度器，也不发送消息。加载通用插件不会自动启用适配器。
+适用于使用 `dsh-bili-whale` 1.1.0 存储接口的开发环境。宿主先完成私聊鉴权、消息分类和原事件写入。适配器根据该事件的 ID，从同一份 `lifeStore` 中读取原文，默认只在现有事务里更新 `state.reminisce`。它不重复写入事件，不建新库，不启动调度器，也不发送消息。加载通用插件不会自动启用适配器。
 
 ## 调用方式
 
@@ -38,7 +38,37 @@ const suggestion = host.preview(principal) // 预览关闭时返回 null
 - B 站只接受 `life.identity.owner.mid` 对应的私聊 `received` 事件。目标、可见性、主人标记、回执编号和事件键必须一致。分享卡片不进入此路径。
 - 进入写事务后再次核对绑定及原事件。宿主负责验证传入的身份和事件归属，适配器中的字段检查不能取代平台鉴权。[第二轮隔离验收](../../TESTS.md#round-2) 通过目标版本的入口函数核对了合成事件。换用其他宿主版本时应重新核对字段。
 - 不要把 `view` 的完整结果交给模型或其他会话。应按权限筛选，排除待核对令牌、敏感及暂停事项。原始事件已归档且热事件表中找不到时，本版拒绝入账。
-- “忘掉”只清理插件自己的事项。原始事件、索引、历史和备份需由宿主另行处理。宿主的称呼归纳、召回排序和发送协调器并未修改。未接入真实入口或发送链。
+- 默认“忘掉”只清理插件自己的事项。受信宿主可以显式接入下方的关联清理扩展。宿主的归纳、召回和真实发送链由宿主维护。
+
+## 控制接口
+
+普通适配器只提供 `receive / view / preview`。下面的对象仅交给宿主的唯一协调器。测试中可以用它模拟对账。不要向聊天入口、模型工具或其他插件公开令牌和控制对象。
+
+```js
+import { createWhale01Control } from 'dsh-reminisce/adapters/whale01/control'
+
+// options 与上文相同，入账和预览仅在临时测试库开启。
+const control = createWhale01Control({ ...options, enableCoordination: true })
+const draft = host.preview(principal)
+const claim = await control.reserve(principal, draft)
+if (claim.status === 'reserved') {
+  await control.settle(principal, claim.token, 'unknown')
+  // 仅演示。虚构平台已明确确认没有发出这次问候。
+  await control.settle(principal, claim.token, 'not-sent')
+}
+```
+
+- `enableCoordination` 默认关闭。占位在同一宿主事务中复查身份、草稿内容、修订、时间、暂停和预算，不合格返回 `blocked`。占位成功也不会发送。宿主有待核对私信、正在准备主动联系或主人已禁止主动联系时，预览和占位均让出机会。
+- 主人所有渠道共用一个待核对位置。超时、重启或 `unknown` 不会释放它。核对后任一仍有权限的宿主入口均可结算。`not-sent` 释放机会，`sent` 以占位时间计入预算。回执晚于改期或遗忘时不覆盖当前事项。重复令牌无效。
+- 该协议只约束使用它的调用方。宿主仍须统一旧调度器、草稿和最终发送闸门。真实平台回执、占位后撤权与实际派发之间的竞态尚未验收。不要把测试占位当作外发许可。
+
+## 关联遗忘
+
+仅在隔离库向 `createWhale01Host` 和 `createWhale01Control` 的同一份配置传入同步函数 `redactSources(state, sourceIds)`。未经改动的 1.1.0 没有提供这个扩展。本仓库不含宿主实现。调用方应先确认目标，在 `host.receive` 的第三个参数提供 `targetId` 和 `expectedRevision`。缺少目标或版本会要求澄清。
+
+1. 适配器复核该事项所有来源和当前绑定。宿主函数只在同一写事务中处理这些来源。成功须返回 `{ scope: 'linked-hot', sources: sourceIds.length, memories: count }`，其中 `count` 是清理的记忆数。混合证据、缺失来源、撤权或不支持的关联应抛错，让该事务回滚。遇到拒绝时原事项仍在，不能回复“已忘掉”。
+2. 首次提交同时写入 `state.reminisce.indexPending`。然后在第二个加锁事务中从已提交的检查点调用宿主 `rebuildIndex()`，核对成功状态和修订号后清除标记。若索引失败，`result.linked.index` 为 `pending`。重启后执行 `await control.repairIndex(principal)`，修复成功返回 `rebuilt`，无待办时返回 `idle`。不要重放删除指令。
+3. `rebuilt` 只确认当前全文索引重建。来源键、去重摘要、必要计数和未知回执仍保留。归档、备份、平台原聊天和未纳入扩展的派生内容均不能承诺已清除。详见 [C22](../../TESTS.md#round-3)。
 
 ## 转发边界
 
@@ -58,7 +88,9 @@ const suggestion = host.preview(principal) // 预览关闭时返回 null
 
 ## Integration notes
 
-Pass an authenticated private principal to every call. The host must verify the raw sender, classify direct messages, and commit the original event first. Use a live Set for revocable QQ accounts. Supply a separate store for each owner. The adapter updates only the host's Reminisce substate and starts no sender or timer. Both intake and scheduled previews default to off. Forgetting an item does not erase the host's original messages or backups.
+Pass an authenticated private principal to every call. The host must verify the raw sender, classify direct messages, and commit the original event first. Use a live Set for revocable QQ accounts. Supply a separate store for each owner. By default, the adapter updates only the host's Reminisce substate and starts no sender or timer. Both intake and scheduled previews default to off. In this mode, forgetting an item leaves the host's original messages and backups intact.
+
+Only a trusted coordinator should import `dsh-reminisce/adapters/whale01/control`. Opt in with `enableCoordination: true` to reserve a preview and reconcile its outcome. An unknown receipt blocks all channels until explicitly settled. For linked erasure, a separate synchronous host hook must acknowledge the exact sources inside the same transaction. If index rebuilding fails, retry `repairIndex` after restart. Neither option enables a live sender or erases archives.
 
 For a QQ forward without a caption, the host can retain a placeholder event while Reminisce creates no item. A sender's own caption is processed as normal text and may create a plan. The forwarded body is excluded. Bilibili share cards are rejected as external content.
 

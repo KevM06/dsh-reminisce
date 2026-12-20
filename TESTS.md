@@ -2,6 +2,31 @@
 
 2026-12-20 · 0.1.0 · Node.js 24.22.3 · 测试时钟 + 虚构双端身份。
 
+## Round 3
+
+基于 `f8e7945` 的开发版。下表列出本轮复现目标。Windows 原生锁结果以本轮独立验收为准，第二轮的成绩仅适用于当时的提交。
+
+| 命令 | 隔离环境和预期 |
+| --- | --- |
+| `node --test` | 无宿主时 47 项通过、19 项明确跳过。设置 `WHALE01_SOURCE` 指向可信 1.1.0 副本时应为 66 项通过、0 跳过。 |
+| `node integration/check-processes.mjs` | C20，两个进程同时接收同一条消息，只创建一条牵挂。 |
+| `node integration/check-coordination.mjs` | C21，QQ 和 B 站分别预览、同时占位，恰好一个成功。第三个进程验证未知回执仍阻止旧稿和重发，跨端核对只计一次。 |
+| `node integration/check-forget.mjs` | C22，仅在另行准备的、具备下述清理函数的宿主副本上执行。 |
+
+C20、C21、C22 均需设置 `WHALE01_SOURCE`，独立于 66 项。C20 和 C21 各运行三次。每次使用新的临时目录。C21 成功时应输出以下行。
+
+```text
+C21 PASS | contenders=2 reserved=1 blocked=1 restart=1 unknown=1 sent=1 askCount=1 pending=0
+```
+
+C22 使用宿主测试副本的 `tools/lib/reminisce-privacy.mjs` 导出的 `redactReminisceSources`。原版 1.1.0 没有该扩展。该探针以虚构私信创建、跨端改期、生成记忆和草稿，然后测试混合来源回滚、故意中断索引重建、重启修复、SQLite FTS 查询、无关记忆保留、去重及回执核对。宿主还需拒绝用已清理的占位记录重新提案或制作草稿。没有扩展时应报告 C22 未运行，不计为通过。
+
+```text
+C22 PASS | sources=2 memories=1 mixed=blocked index=rebuilt retained=1 replay=blocked
+```
+
+测试不调用真实发送器。跨进程占位不能证明外部平台只送达一次。C22 仅验证已覆盖的热记录与当前全文索引，不能证明归档、其他缓存、历史备份或聊天平台副本已擦除。
+
 ## Round 2
 
 2026-12-20 · 被测提交 `15907b742767290cc55f2b28db9e803530b618ce` · Windows 11 Pro x64 · DSH 0.3.0-rc.4 · Node.js 24.22.3 · dsh-bili-whale 1.1.0。
@@ -57,18 +82,21 @@ T21 使用模拟 DOM，未验证浏览器实际画面。发送回执均为模拟
 
 ## 适配器测试
 
-在仓库根目录执行 `node --test`。未设置 `WHALE01_SOURCE` 时运行 23 项核心测试和 8 项无需宿主的契约测试，跳过 19 项宿主集成测试。跳过不代表通过。
+在仓库根目录执行 `node --test`。未设置 `WHALE01_SOURCE` 时运行 23 项核心测试、14 项无需宿主的适配器测试和 10 项协调器测试，跳过 19 项宿主集成测试。跳过不代表通过。
 
 | 组别 | 验证内容 |
 | --- | --- |
 | W01–W04 | 默认关闭、绑定输入类型、跨账号同号消息、单独撤权 |
 | W05–W08 | 排队期间撤权与事件变化、QQ 来源冲突、B 站私聊权限、宿主暂停 |
+| W09–W14 | 独立控制权限、明确目标和版本、撤权、清理回滚、索引修复、宿主主动联系限制与在途私信 |
+| Q01–Q05 | 跨端争抢、重启、授权、过期和改期时的占位复核 |
+| Q06–Q10 | 迟到回执、明确未发、共享预算、写失败、锁等待期间的输入快照 |
 | C01–C05 | 双端读写、更正、独立进程读取、未绑定拒绝和角色隔离 |
 | C06–C10 | 模拟发送、取消、暂停、插件范围遗忘和未知回执 |
 | C11–C17 | 事务入口拒绝、去重、歧义、夏令时、权限开关和主人身份 |
 | C18–C19 | 多个 QQ 账号共享同一用户的事项、两个实例并发处理同一事件 |
 
-若要运行全部 50 项，准备可信的 `dsh-bili-whale` 1.1.0 源码副本，路径指向含 `tools/lib/life-store.mjs` 的根目录。测试使用虚构身份和临时存储，宿主模块会在本机执行。无需加载任何生产配置，也无需应用宿主补丁。
+若要运行全部 66 项，准备可信的 `dsh-bili-whale` 1.1.0 源码副本，路径指向含 `tools/lib/life-store.mjs` 的根目录。测试使用虚构身份和临时存储，宿主模块会在本机执行。无需加载任何生产配置，也无需应用宿主补丁。
 
 **macOS / Linux**
 
@@ -87,25 +115,30 @@ try {
   1..3 | ForEach-Object {
     node integration/check-processes.mjs
     if ($LASTEXITCODE -ne 0) { throw "C20 run $_ failed" }
+    node integration/check-coordination.mjs
+    if ($LASTEXITCODE -ne 0) { throw "C21 run $_ failed" }
   }
 } finally {
   $env:WHALE01_SOURCE = $previous
 }
 ```
 
-### 复跑 C20
+### 复跑 C20 与 C21
 
-[双进程探针](integration/check-processes.mjs) 随第二轮测试包单独分发，现收录在仓库中。它不属于 `node --test` 的 50 项。执行前确认宿主测试摘要为 50 通过、0 跳过、0 失败。上方 PowerShell 示例包含三次独立运行。macOS / Linux 可以在仓库根目录运行以下命令。
+[双进程探针](integration/check-processes.mjs) 随第二轮测试包单独分发，现收录在仓库中。它与 [C21](integration/check-coordination.mjs) 均独立运行。执行前确认宿主测试摘要为 66 通过、0 跳过、0 失败。上方 PowerShell 示例包含三次独立运行。macOS / Linux 可以在仓库根目录运行以下命令。
 
 ```sh
 (
   set -e
   export WHALE01_SOURCE=/path/to/dsh-bili-whale
-  for run in 1 2 3; do node integration/check-processes.mjs; done
+  for run in 1 2 3; do
+    node integration/check-processes.mjs
+    node integration/check-coordination.mjs
+  done
 )
 ```
 
-每轮使用新的临时库。记录操作系统、锁文件摘要及退出码，三次都应退出 0，并分别出现以下结果。
+每轮使用新的临时库。记录操作系统、锁文件摘要及退出码，两个探针的三次运行都应退出 0。C21 输出见上方，C20 的结果如下。
 
 ```text
 C20 PASS | workers=2 open=1 duplicate=1 items=1 revision=1

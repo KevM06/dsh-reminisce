@@ -217,7 +217,7 @@ function viewOf(data) {
   return structuredClone({names:data.names,items:data.items.filter(active),pending:data.pending,busy:data.busy})
 }
 
-function change(data,intent,meta,ref) {
+function change(data,intent,meta,ref,forgetSources) {
   const {op}=intent
   if (op==='list') return {status:'list',...viewOf(data)}
   if (op==='busy') {
@@ -254,9 +254,16 @@ function change(data,intent,meta,ref) {
   const [item]=matches
   if (meta.expectedRevision!=null && meta.expectedRevision!==item.revision) return clarify
   if(op==='forget') {
+    // A host may opt into a wider, transactional erase. Never infer its
+    // target merely because a single item happens to remain.
+    if (forgetSources && (meta.targetId!==item.id || meta.expectedRevision!==item.revision)) {
+      return {status:'clarify',reply:'请确认要忘掉的事项和最新版本。'}
+    }
+    const linked=forgetSources?.(item)
     data.items=data.items.filter(i=>i!==item)
     // Unknown deliveries still block retries, but keep no item association.
     for(const claim of data.pending) if(claim.id===item.id) delete claim.id
+    if (linked) return {status:'forgotten',linked,reply:'已清理关联的近期记录，索引待核对。归档和备份未清除。'}
     return {status:'forgotten',reply:'这条牵挂已删除，原聊天和备份未清除。'}
   }
   switch(op) {
@@ -322,58 +329,106 @@ function createReminisce(port,options) {
           return {status:'clarify',reply:'这条消息到得有点晚，按哪个版本来呀？'}
         }
         if (!['list','context','clarify'].includes(intent.op)) data.lastChange=event.at
-        return change(data,intent,meta,eventId)
+        return change(data,intent,meta,eventId,state.forgetSources)
       })
     }
   })
 }
 
+// Offline protocol for the host's single coordinator. A committed reservation
+// is already an uncertain delivery. It never expires or starts a transport.
+
+
+
+function createCoordinator(port, options) {
+  const cfg = policy(options)
+  cfg.quiet = [...cfg.quiet]
+
+  async function reserve(principal, draft) {
+    const actor = structuredClone(principal)
+    const ticket = structuredClone(draft)
+    return port.tx(state => {
+      const at = port.now()
+      const current = candidate(state, actor, cfg, at)
+      if (!ticket || !current || Object.keys(current).some(key => ticket[key] !== current[key])) {
+        return { status: 'blocked' }
+      }
+      // candidate() checked the owner-wide pending list, time, budgets and
+      // binding under this same lock. Never persist the draft or raw account.
+      const { id, revision, channel } = current
+      const claim = { id, revision, channel, at, token: randomUUID() }
+      state.reminisce.pending.push(claim)
+      return { status: 'reserved', ...claim }
+    })
+  }
+
+  async function settle(principal, token, outcome) {
+    const actor = structuredClone(principal)
+    return port.tx(state => applyReceipt(access(state, actor), token, outcome))
+  }
+
+  return Object.freeze({ reserve, settle })
+}
+
+// Shared transaction mutation for the coordinator and legacy test simulator.
+// The caller must authorize access to this owner's state inside the transaction.
+function applyReceipt(data, token, outcome) {
+  if (!['unknown', 'sent', 'not-sent'].includes(outcome)) throw Error('需要明确回执')
+  const index = data.pending.findIndex(p => p.token === token)
+  if (typeof token !== 'string' || !token || index < 0) throw Error('无待核对记录')
+  if (outcome === 'unknown') return outcome
+
+  const [claim] = data.pending.splice(index, 1)
+  if (outcome === 'sent') {
+    data.history.push(claim.at)
+    data.lastContact = Math.max(data.lastContact ?? claim.at, claim.at)
+    const item = claim.id && data.items.find(i => i.id === claim.id)
+    // A late receipt consumes the original day's budget, never a newer
+    // revision. Older simulator checkpoints have no revision on the claim.
+    if (item && ['open', 'asked'].includes(item.status) &&
+        (claim.revision === undefined || item.revision === claim.revision)) {
+      item.askCount++
+      item.lastAsk = claim.at
+      item.status = 'asked'
+      item.revision++
+    }
+  }
+  return outcome
+}
+
 // A deterministic receipt simulator only. Not exposed as a DSH service.
 
 
+function simulation(port, options) {
+  const calls = []
+  const coordinator = createCoordinator({
+    now: () => port.now(),
+    tx: fn => port.tx(fn, result => {
+      if (result.status === 'reserved') calls.push({ token: result.token, channel: result.channel })
+      return result
+    }),
+  }, options)
 
-function simulation(port,options) {
-  const cfg=policy(options)
-  const calls=[]
-  async function confirm(token,outcome) {
-    if (!['sent','not-sent'].includes(outcome)) throw Error('需要明确回执')
-    return port.tx(state=>{
-      const data=state.reminisce
-      const pending=data?.pending.find(p=>p.token===token)
-      if(!pending||data.ownerId!==state.ownerId) throw Error('无待核对记录')
-      data.pending=data.pending.filter(p=>p!==pending)
-      if(outcome==='sent') {
-        const item=data.items.find(i=>i.id===pending.id)
-        data.history.push(pending.at)
-        if(item) {
-          item.askCount++
-          item.lastAsk=pending.at
-          if(item.status==='open') item.status='asked'
-          item.revision++
-        }
-      }
-      return outcome
+  // Legacy test helper for reopening a fixture with only a pending token.
+  async function confirm(token, outcome) {
+    if (!['sent', 'not-sent'].includes(outcome)) throw Error('需要明确回执')
+    return port.tx(state => {
+      const data = state.reminisce
+      if (state.enabled !== true || !state.ownerId || data?.version !== 1 ||
+          data.ownerId !== state.ownerId) throw Error('无待核对记录')
+      return applyReceipt(data, token, outcome)
     })
   }
-  async function send(principal,draft,outcome='sent') {
-    const actor=structuredClone(principal)
-    const ticket=structuredClone(draft)
-    const token=await port.tx(state=>{
-      const now=port.now()
-      const current=candidate(state,actor,cfg,now)
-      if(!ticket||!current||Object.keys(current).some(k=>ticket[k]!==current[k])) return null
-      const claim={id:current.id,channel:actor.channel,at:now,token:randomUUID()}
-      access(state,actor).pending.push(claim)
-      return claim.token
-    },committed=>{
-      if(committed) calls.push({token:committed,channel:actor.channel})
-      return committed
-    })
-    if(!token) return 'blocked'
-    if(outcome==='timeout') return 'unknown'
-    return confirm(token,outcome)
+
+  async function send(principal, draft, outcome = 'sent') {
+    if (!['sent', 'not-sent', 'timeout'].includes(outcome)) throw Error('需要明确回执')
+    const actor = structuredClone(principal)
+    const claim = await coordinator.reserve(actor, draft)
+    if (claim.status === 'blocked') return 'blocked'
+    if (outcome === 'timeout') return 'unknown'
+    return coordinator.settle(actor, claim.token, outcome)
   }
-  return {calls,send,confirm}
+  return { calls, send, confirm }
 }
 
 // Portable example. The host owns the transaction, binding map and inbox.

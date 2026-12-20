@@ -15,7 +15,7 @@ export function createWhale01Host(options = {}) {
   return Object.freeze({
     async receive(caller, eventId, hints = {}) {
       if (typeof eventId !== 'string' || !eventId.trim()) throw Error('需要宿主事件 ID')
-      const { principal, port } = bind(caller)
+      const { principal, port, repairIndex } = bind(caller)
       const event = port.read().event(eventId)
       if (!event) throw Error('无法核实原私信事件')
       const request = { ...principal, eventId, messageId: event.messageId }
@@ -23,7 +23,17 @@ export function createWhale01Host(options = {}) {
         if (Object.hasOwn(hints, key)) request[key] = hints[key]
       }
       // The core loads and validates the event again inside the host transaction.
-      return connect(port, settings).receive(request)
+      const result = await connect(port, settings).receive(request)
+      if (result.status !== 'forgotten' || !result.linked) return result
+      try {
+        await repairIndex()
+      } catch {
+        // Erasure committed. Keep the durable retry marker and report partial
+        // success without leaking any host error or attempting a second erase.
+        return result
+      }
+      return { ...result, linked: { ...result.linked, index: 'rebuilt' },
+        reply: '已清理关联的近期记录并重建索引。归档和备份未清除。' }
     },
     view(caller) {
       const { principal, port } = bind(caller)
