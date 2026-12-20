@@ -35,7 +35,7 @@ node examples/demo.js
 node --test
 ```
 
-第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令运行全部测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
+第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令默认运行 31 项独立测试，跳过 19 项需要宿主源码的测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
 
 ### 什么时候会问
 
@@ -56,9 +56,11 @@ node --test
 | `app.view(principal)` | 查看待跟进事项、称呼、忙闲与待核对记录。 |
 | `app.preview(principal)` | 取一条符合条件的草稿，无合适事项时返回 `null`。 |
 
-**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。普通测试运行 31 项，未指定 `WHALE01_SOURCE` 时另外 19 项宿主测试会明确跳过。
+**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。设置 `WHALE01_SOURCE` 后可运行全部 50 项测试。
 
-完整接口见 [宿主接入指南](./HANDOFF.md) 和 [示例适配器](./examples/port.js)。[测试记录](./TESTS.md) 区分了模拟测试与实际 DSH 挂载验证。真实平台联调、跨进程写入协调和发送授权需要在目标环境另行验证。
+**[第二轮隔离验收](./TESTS.md#round-2)** · 提交 `15907b7` 在 Windows 11 和原生进程锁下通过 50 项测试。另做的 C20 探针连续三次确认，两个进程同时处理同一事件时只创建一条牵挂。测试使用虚构消息，未接入正式账号，也未验证真实通知的发送与去重。
+
+详见[宿主接入指南](./HANDOFF.md)和[示例适配器](./examples/port.js)。
 
 **许可** · 本仓库公开展示源码，目前未附开源许可证。
 
@@ -94,7 +96,7 @@ node examples/demo.js
 node --test
 ```
 
-The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs the test suite. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
+The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs 31 standalone checks and skips 19 that require host source code by default. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
 
 ### Follow-up rules
 
@@ -115,9 +117,11 @@ The [CLI check](#dsh-cli) registers the `reminisce` service. The host supplies v
 | `app.view(principal)` | Read pending plans, names, availability, and deliveries awaiting reconciliation. |
 | `app.preview(principal)` | Return one eligible draft or `null`. |
 
-To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. The default test run covers 31 checks and skips 19 host tests unless `WHALE01_SOURCE` is set.
+To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. Set `WHALE01_SOURCE` to run all 50 tests.
 
-See the [adapter example](./examples/port.js), [integration guide](./HANDOFF.md) and [test report](./TESTS.md). The two detailed guides are in Chinese. Live platform connections, multi-process coordination, and delivery authorization still need verification in the target environment.
+**[Round 2 verification](./TESTS.md#round-2)** · Commit `15907b7` passed all 50 tests on Windows 11 with the host's native lock. In three separate C20 runs, two processes handled the same event and created exactly one item each time. These checks used synthetic messages. Live accounts, notification delivery and duplicate sends remain untested.
+
+See the [adapter example](./examples/port.js) and the [integration guide in Chinese](./HANDOFF.md).
 
 **License** · The source is available for inspection. No open-source license has been granted.
 
