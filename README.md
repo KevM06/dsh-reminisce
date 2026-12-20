@@ -35,7 +35,7 @@ node examples/demo.js
 node --test
 ```
 
-第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令默认运行 49 项独立测试，跳过 19 项需要宿主源码的测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
+第一条命令会跑完上面的故事，最后显示「旧稿已拦截。模拟发送次数 0」。第二条命令默认运行 57 项独立测试，跳过 19 项需要宿主源码的测试。修改规则或网页模板后，运行 `node examples/build.js` 重新生成演示页。
 
 ### 什么时候会问
 
@@ -56,11 +56,13 @@ node --test
 | `app.view(principal)` | 查看待跟进事项、称呼、忙闲与待核对摘要。视图和列表回复均不返回协调令牌。 |
 | `app.preview(principal)` | 取一条符合条件的草稿，无合适事项时返回 `null`。 |
 
-**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。设置 `WHALE01_SOURCE` 后可运行全部 68 项测试。
+**可选的 lifeStore 适配器** 通过 `dsh-reminisce/adapters/whale01` 单独导入。它复用宿主事务，按原始私聊身份校验读写。默认关闭入账和预览。使用前请阅读[适配器调用约定](./adapters/whale01/README.md)。设置 `WHALE01_SOURCE` 后可运行全部 76 项测试。
+
+**[第四轮统一协调器](./adapters/whale01/README.md#统一协调器)** · 在配套宿主测试副本中，旧主动私信与牵挂共用同一把写锁。占位后若主人取消或改期，旧稿不能进入模拟派发。遇到未知回执，即使进程重启也必须先核对。该扩展默认关闭，未接入实际发送器。
 
 **[第三轮开发版](./TESTS.md#round-3)** · 可信宿主可以单独启用跨端占位和回执核对。两端同时拿到草稿时，只有一端能占位。回执未知时，即使重启也不会自动补发。若另行接入宿主清理函数，遗忘还可核对关联的近期记录和搜索索引。默认仍只删除牵挂，归档和备份不会改动。仓库不包含宿主补丁或真实发送器。
 
-**[F001 专项复验](./TESTS.md#f001)** · 提交 `ad26288` 对应的源码在 Windows 11 原版和补丁版宿主上均通过 68 项测试。隔离 DSH 重启前后的 20 次普通读取都保留了待核对摘要，均未返回协调令牌。测试使用虚构消息和模拟回执。旧主动消息入口仍需接入统一协调器，真实送达尚未验证。
+**[F001 专项复验](./TESTS.md#f001)** · 提交 `ad26288` 对应的源码在 Windows 11 原版和补丁版宿主上均通过 68 项测试。隔离 DSH 重启前后的 20 次普通读取都保留了待核对摘要，均未返回协调令牌。测试使用虚构消息和模拟回执。本轮未测试线上调度或真实送达。
 
 详见[宿主接入指南](./HANDOFF.md)和[示例适配器](./examples/port.js)。
 
@@ -98,7 +100,7 @@ node examples/demo.js
 node --test
 ```
 
-The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs 49 standalone checks and skips 19 that require host source code by default. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
+The first command runs the scenario above. It ends with a blocked draft and zero simulated sends. The second runs 57 standalone checks and skips 19 that require host source code by default. After editing the rules or HTML template, run `node examples/build.js` to rebuild the page.
 
 ### Follow-up rules
 
@@ -119,11 +121,13 @@ The [CLI check](#dsh-cli) registers the `reminisce` service. The host supplies v
 | `app.view(principal)` | Read plans, names, availability and pending delivery summaries. Views and list replies omit reservation tokens. |
 | `app.preview(principal)` | Return one eligible draft or `null`. |
 
-To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. Set `WHALE01_SOURCE` to run all 68 tests.
+To reuse an existing lifeStore, import the [optional adapter](./adapters/whale01/README.md) from `dsh-reminisce/adapters/whale01`. Pass a verified private principal on every call. Intake and scheduled previews are disabled by default. Set `WHALE01_SOURCE` to run all 76 tests.
+
+**[Round 4 coordination](./adapters/whale01/README.md#统一协调器)** · With the matching test host, legacy proactive DMs and Reminisce reservations share the same write lock. The final check blocks stale plans after cancellation or rescheduling. Uncertain outcomes survive a restart and require reconciliation. The extension is opt-in and has no live transport.
 
 **[Round 3 development build](./TESTS.md#round-3)** · A trusted host can opt into cross-channel reservations and receipt reconciliation. Only one contender can reserve a draft. An unknown outcome blocks retries across restarts. An optional host hook can also clear linked recent records and rebuild the search index. By default, forgetting is limited to plugin state. Archives and backups are outside the hook's scope. The repository includes neither a host patch nor a live sender.
 
-**[F001 retest](./TESTS.md#f001)** · The source at `ad26288` passed all 68 tests on both the original and patched hosts on Windows 11. Across a DSH restart, all 20 ordinary reads returned pending summaries without exposing the reservation token. The tests used synthetic messages and simulated receipts. Legacy proactive messaging still needs to use the same coordinator. Live delivery remains unverified.
+**[F001 retest](./TESTS.md#f001)** · The source at `ad26288` passed all 68 tests on both the original and patched hosts on Windows 11. Across a DSH restart, all 20 ordinary reads returned pending summaries without exposing the reservation token. The tests used synthetic messages and simulated receipts. Production scheduling and live delivery were outside this retest.
 
 See the [adapter example](./examples/port.js) and the [integration guide in Chinese](./HANDOFF.md).
 

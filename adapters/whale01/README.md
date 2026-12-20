@@ -64,6 +64,39 @@ if (claim.status === 'reserved') {
 - 主人所有渠道共用一个待核对位置。超时、重启或 `unknown` 不会释放它。核对后任一仍有权限的宿主入口均可结算。`not-sent` 释放机会，`sent` 以占位时间计入预算。回执晚于改期或遗忘时不覆盖当前事项。重复令牌无效。
 - 该协议只约束使用它的调用方。宿主仍须统一旧调度器、草稿和最终发送闸门。真实平台回执、占位后撤权与实际派发之间的竞态尚未验收。不要把测试占位当作外发许可。
 
+## 统一协调器
+
+第四轮离线实验要求宿主提供 `life.followupTransaction`。原版 1.1.0 和第三轮宿主没有这个扩展。仅受信宿主可创建本对象，旧 `control` 不能单独结算联动占位。普通 `host` 与 DSH 服务的公开方法没有变化。
+
+```js
+import { createWhale01Coordinator } from 'dsh-reminisce/adapters/whale01/coordinator'
+
+// 使用与 host 相同的测试库、时区、私聊策略和可撤销账号集合。
+const coordinator = createWhale01Coordinator({ ...options, enableUnifiedCoordination: true })
+const draft = host.preview(principal)
+const reservation = await coordinator.reserve(principal, draft)
+if (reservation.status === 'reserved') {
+  const { operationId } = reservation
+  const phase = await coordinator.begin(principal, operationId)
+  if (phase === 'dispatching') {
+    await coordinator.settle(principal, operationId, { status: 'unknown' })
+    // 仅隔离演示。测试平台确认没有发出，才允许释放。
+    await coordinator.settle(principal, operationId, { status: 'not-sent', verified: true })
+  }
+}
+```
+
+| 调用 | 执行规则 |
+| --- | --- |
+| `reserve(caller, draft, { draftId }?)` | 复核当前草稿和宿主规则，原子写入双方占位。返回 `blocked` 或 `reserved` 与内部操作 ID。开启强制草稿时需要已定稿且正文、渠道与目标一致的宿主草稿。B 站草稿不能授权 QQ。 |
+| `begin(caller, operationId)` | 只允许原始账号调用。复核最新主人消息、原稿、时间、预算、宿主策略及权限版本。失效时返回 `blocked` 并同事务释放未派发的占位。成功只进入模拟 `dispatching` 阶段，不调用网络。 |
+| `settle(caller, operationId, outcome)` | 仍获授权的同一主人入口可跨端核对。模拟 `sent` 需要非空且未使用的 `receipt`。明确未发需要 `not-sent` 和 `verified: true`。未知时保留双方记录。重复结算、旧控制接口单边结算或直接派发均拒绝。 |
+
+- **并发**　宿主私信先占位时牵挂让出机会。牵挂先占位时旧私信在预检、占位和最终派发时均须复核。第四轮宿主测试副本也提前推迟部分主动任务。公开评论和动态沿用原有策略。只覆盖共用此存储和检查路径的调用方。
+- **主人回复**　`auto: false` 不能证明消息是回复。受信宿主可用 `life.reserveOwnerReply(eventId, request)` 处理最近十分钟内最新的、已验证的 B 站主人文字私信。必须在派发前再次检查，不能使用旧消息、转发、图片或任务标记冒充。普通 CLI 不会自动获得这一例外。QQ 入口的鉴权仍由宿主负责。
+- **恢复**　操作 ID、原始令牌、账号绑定和核对凭据只能留在受保护的宿主进程及临时库。重启后从权威检查点核对同一操作。普通视图或脱敏导出不能用于恢复。若调用方已撤权，拒绝派发并保留记录，由仍有权限的入口核对。跨进程运行时，各进程都必须使用同一规范化存储路径和最新的可信绑定，内存 Set 不能自动同步其他进程。
+- **范围**　模拟回执只更新本次实验记录，不构造真实平台发送事件。未接线的发送器、未接入的对话入口、真实平台回执、真实发送前后的崩溃恢复均未验收。不要把 `dispatching` 当作外发许可。清理联动中的数据时仍需遵守宿主的在途保护。
+
 ## 关联遗忘
 
 仅在隔离库向 `createWhale01Host` 和 `createWhale01Control` 的同一份配置传入同步函数 `redactSources(state, sourceIds)`。未经改动的 1.1.0 没有提供这个扩展。本仓库不含宿主实现。调用方应先确认目标，在 `host.receive` 的第三个参数提供 `targetId` 和 `expectedRevision`。缺少目标或版本会要求澄清。
@@ -95,6 +128,8 @@ Pass an authenticated private principal to every call. The host must verify the 
 Views and list replies expose only `channel`, `at`, and any existing `id` and `revision` on a pending reservation. Recover the original token only from the trusted reservation result or protected host state. Never forward raw records to a model, chat or log.
 
 Only a trusted coordinator should import `dsh-reminisce/adapters/whale01/control`. Opt in with `enableCoordination: true` to reserve a preview and reconcile its outcome. An unknown receipt blocks all channels until explicitly settled. For linked erasure, a separate synchronous host hook must acknowledge the exact sources inside the same transaction. If index rebuilding fails, retry `repairIndex` after restart. Neither option enables a live sender or erases archives.
+
+The opt-in `dsh-reminisce/adapters/whale01/coordinator` subpath requires the matching test host. It checks and records both reservations in a single transaction. Only the original account may begin a simulated handoff. Another verified account of the same owner may reconcile the outcome. Uncertain outcomes survive restarts. No network transport or production scheduler is enabled.
 
 For a QQ forward without a caption, the host can retain a placeholder event while Reminisce creates no item. A sender's own caption is processed as normal text and may create a plan. The forwarded body is excluded. Bilibili share cards are rejected as external content.
 

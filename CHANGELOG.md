@@ -2,6 +2,14 @@
 
 ## Unreleased · 牵挂
 
+### 第四轮 · 统一主动私信协调 / Round 4 coordination
+
+- 新增独立的 `adapters/whale01/coordinator` 宿主接口，以同一事务管理跟进和宿主占位。默认关闭，需要配套的宿主扩展。
+- 开始模拟派发前重新核对原始身份、时间、修订、草稿与宿主策略。未派发的过期记录可原子释放，结果未知时必须核对两边的记录。
+- 旧控制接口不能单独结算联动占位。普通查询继续使用 F001 字段白名单。新增 U01–U08、C23 和 C24。未增加发送器、后台任务或自动迁移。
+
+The opt-in coordinator pairs both reservations in one host transaction, checks the original account and draft again before simulated dispatch, and reconciles both records together. Uncertain outcomes block retries. The host extension is distributed separately for isolated review.
+
 ### F001 · 协调令牌保护 / Reservation token privacy
 
 普通视图和列表回复只返回待核对摘要。令牌保留在内部存储及受信协调器的占位结果中，重启后仍能核对旧回执。离线演示同步修复。新增 W15、W16，扩展 T21 和 C21。

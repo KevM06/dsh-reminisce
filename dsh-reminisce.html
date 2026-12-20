@@ -348,6 +348,13 @@ function createReminisce(port,options) {
 
 
 
+// Both reservation paths must compare a draft to the same live candidate.
+function matchDraft(state, actor, cfg, at, ticket) {
+  const current = candidate(state, actor, cfg, at)
+  if (!ticket || !current || Object.keys(current).some(key => ticket[key] !== current[key])) return null
+  return current
+}
+
 function createCoordinator(port, options) {
   const cfg = policy(options)
   cfg.quiet = [...cfg.quiet]
@@ -357,10 +364,8 @@ function createCoordinator(port, options) {
     const ticket = structuredClone(draft)
     return port.tx(state => {
       const at = port.now()
-      const current = candidate(state, actor, cfg, at)
-      if (!ticket || !current || Object.keys(current).some(key => ticket[key] !== current[key])) {
-        return { status: 'blocked' }
-      }
+      const current = matchDraft(state, actor, cfg, at, ticket)
+      if (!current) return { status: 'blocked' }
       // candidate() checked the owner-wide pending list, time, budgets and
       // binding under this same lock. Never persist the draft or raw account.
       const { id, revision, channel } = current
@@ -380,10 +385,11 @@ function createCoordinator(port, options) {
 
 // Shared transaction mutation for the coordinator and legacy test simulator.
 // The caller must authorize access to this owner's state inside the transaction.
-function applyReceipt(data, token, outcome) {
+function applyReceipt(data, token, outcome, operationId) {
   if (!['unknown', 'sent', 'not-sent'].includes(outcome)) throw Error('需要明确回执')
   const index = data.pending.findIndex(p => p.token === token)
   if (typeof token !== 'string' || !token || index < 0) throw Error('无待核对记录')
+  if (data.pending[index].operationId !== operationId) throw Error('联动占位只能由统一协调器核对')
   if (outcome === 'unknown') return outcome
 
   const [claim] = data.pending.splice(index, 1)

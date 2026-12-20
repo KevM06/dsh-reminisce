@@ -9,6 +9,7 @@
     ".": "./index.js",
     "./adapters/whale01": "./adapters/whale01/bridge.js",
     "./adapters/whale01/control": "./adapters/whale01/control.js",
+    "./adapters/whale01/coordinator": "./adapters/whale01/coordinator.js",
     "./package.json": "./package.json"
   },
   "files": [

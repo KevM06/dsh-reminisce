@@ -121,12 +121,11 @@ export function createPortFactory({
       authorize()
       return Object.freeze({
         ownerId, enabled: true, bindings: Object.freeze({ [channel]: actor }),
-        // Yield to an existing private dispatch or initiative. This is a
-        // one-way interlock, not a replacement for the host's send gate.
+        // The optional host gate enforces the reverse direction under its lock.
         allowPreview: allowPreview && life.policy.paused === false &&
           state.settings?.paused !== true && state.affect?.initiativeBlocked !== true &&
           !['generating', 'ready', 'dispatching', 'uncertain'].includes(state.affect?.pendingInitiative?.status) &&
-          !Object.values(state.pending ?? {}).some(p => ['dm', 'bili-dm', 'qq'].includes(p.channel)),
+          !Object.values(state.pending ?? {}).some(p => ['dm', 'bili-dm', 'qq', 'reminisce'].includes(p.channel)),
         get reminisce() { return state.reminisce },
         set reminisce(value) { state.reminisce = value },
         forgetSources: writing && redactSources ? item => forget(state, item) : undefined,
@@ -158,7 +157,7 @@ export function createPortFactory({
         return 'rebuilt'
       })
     }
-    return { principal, port, repairIndex }
+    return { principal, port, repairIndex, project }
   }
   return { bind, settings }
 }
